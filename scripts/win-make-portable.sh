@@ -31,6 +31,9 @@ UCRT=/ucrt64
   echo "CHYBA: nenalezena binárka $BUILD/openscad.exe — nejdřív přeložte (cmake --build build)"; exit 1; }
 
 VERSION="$("$BUILD/openscad.exe" --version 2>&1 | head -1 | sed 's/.*version //')"
+# The GUI binary may print nothing (seen in GitHub Actions) -> use the version compiled in.
+[ -n "$VERSION" ] || VERSION="$(grep -oE '"[0-9]{4}\.[0-9]{2}[0-9.]*' "$BUILD/version.cc" | head -1 | tr -d '"')"
+[ -n "$VERSION" ] || { echo "CHYBA: nelze zjistit verzi"; exit 1; }
 NAME="openscad-cam-${VERSION}-win64"
 STAGE="$OUT/$NAME"
 
