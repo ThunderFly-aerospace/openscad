@@ -1,0 +1,54 @@
+name: AppImage
+
+# Builds the portable Linux AppImage of the fork (scripts/make-appimage.sh),
+# started by hand. The result is attached to the run as an artifact.
+on:
+  workflow_dispatch:
+    inputs:
+      headless:
+        type: boolean
+        description: 'Build the headless variant (no Qt GUI, no --export-drawing)'
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  appimage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+      with:
+        submodules: recursive
+        fetch-depth: 0
+    - name: Build AppImage
+      run: scripts/make-appimage.sh ${{ inputs.headless && '--headless' || '' }} out
+    - name: Smoke test
+      run: |
+        sudo apt-get update && sudo apt-get install -y xvfb libgl1 libegl1 libopengl0
+        cat > "$RUNNER_TEMP/m.scad" <<'EOF'
+        view("a") {
+          color("red") bend(at = 10, r = 3, angle = 45, $fn = 32) cube([30, 10, 2]);
+          translate([60, -60, 60]) rotate([55, 0, 45]) camera(name = "c");
+        }
+        EOF
+        app="$(ls "$PWD"/out/OpenSCAD-*.AppImage)"
+        cd "$RUNNER_TEMP"
+        export APPIMAGE_EXTRACT_AND_RUN=1
+        xvfb-run -a "$app" m.scad --model-view a -o m.stl --hardwarnings
+        xvfb-run -a "$app" m.scad --model-view a --export-cameras cam
+        test -s m.stl && test -s cam_c.png
+        if [ "${{ inputs.headless }}" != true ]; then
+          xvfb-run -a "$app" m.scad --model-view a --export-drawing dwg
+          test -s dwg_a.svg
+        fi
+    - name: Upload AppImage
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: appimage${{ inputs.headless && '-headless' || '' }}
+        path: out/OpenSCAD-*.AppImage
+        if-no-files-found: error
