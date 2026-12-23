@@ -1,0 +1,76 @@
+name: Windows portable zip
+
+# Builds the portable Windows .zip of the fork (scripts/win-make-portable.sh),
+# started by hand. The result is attached to the run as an artifact.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v7
+      with:
+        submodules: recursive
+    - name: Calculate PACBOY_PACKAGES
+      shell: bash
+      run: ./scripts/msys2-install-dependencies.sh
+    - name: Setup MSYS2 Environment
+      uses: msys2/setup-msys2@v2
+      with:
+        msystem: UCRT64
+        update: true
+        install: libxml2
+        pacboy: ${{ env.PACBOY_PACKAGES }}
+    - name: Install Mesa
+      uses: ssciwr/setup-mesa-dist-win@v3
+      with:
+        version: '22.1.7'
+        build-type: 'release-mingw'
+    - name: Build OpenSCAD
+      run: |
+        cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DEXPERIMENTAL=ON -DSNAPSHOT=ON -DUSE_QT6=ON
+        cmake --build build -j4
+    - name: Package
+      run: scripts/win-make-portable.sh
+    # Unpacked elsewhere and without MSYS2 in PATH, so a missing DLL or font
+    # configuration shows up here and not on the user's computer.
+    - name: Smoke test
+      shell: pwsh
+      run: |
+        $zip = Get-ChildItem build/deploy/*.zip
+        Expand-Archive $zip.FullName "$env:RUNNER_TEMP/pkg"
+        $app = (Get-ChildItem "$env:RUNNER_TEMP/pkg/*/openscad.com").FullName
+        Set-Location $env:RUNNER_TEMP
+        $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+        @'
+        view("a") {
+          color("red") bend(at = 10, r = 3, angle = 45, $fn = 32) cube([30, 10, 2]);
+          translate([0, 20, 0]) linear_extrude(2) text("Text");
+          translate([60, -60, 60]) rotate([55, 0, 45]) camera(name = "c");
+        }
+        '@ | Set-Content m.scad
+        $runs = @(@("-o", "m.stl", "--hardwarnings"), @("-o", "m.3mf"),
+                  @("--export-cameras", "cam"), @("--export-drawing", "dwg"))
+        foreach ($a in $runs) {
+          & $app m.scad --model-view a @a
+          if ($LASTEXITCODE -ne 0) { throw "openscad $a failed: $LASTEXITCODE" }
+        }
+        foreach ($f in "m.stl", "m.3mf", "cam_c.png", "dwg_a.svg") {
+          if (-not (Test-Path $f) -or (Get-Item $f).Length -eq 0) { throw "$f missing or empty" }
+        }
+    - name: Upload zip
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: windows-portable
+        path: build/deploy/*.zip
+        if-no-files-found: error
