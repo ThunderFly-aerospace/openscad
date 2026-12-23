@@ -1,1802 +1,1566 @@
-# ROADMAP — rozšíření OpenSCADu (kamery + technické výkresy)
+# ROADMAP — OpenSCAD extensions (cameras + technical drawings)
 
-Plán dvou funkcí definovaných ve zdrojovém kódu modelu. Orientaci v kódu
-najdeš v `CLAUDE.md`.
+Plan for features defined in the model source code. For a guide to the code see `CLAUDE.md`.
 
-**Cíl / motivace:** dnes obojí řeší autor externími nástroji (render kamer
-mimo OpenSCAD; technická dokumentace ve FreeCADu / openscad branch), což je
-neohrabané — při každé změně modelu se musí vše dělat znovu. Obě funkce mají
-žít v `.scad` zdrojáku a aktualizovat se se změnou modelu.
+**Goal / motivation:** the author used to do both with external tools (camera renders outside
+OpenSCAD; technical documentation in FreeCAD / its openscad branch), which is clumsy — everything
+must be redone after every model change. Both features should live in the `.scad` source and update
+with the model.
 
-**Pořadí (rozhodnuto):** nejdřív **Fáze 1 (kamery)** jako uzavřená
-použitelná věc, pak **Fáze 2 (výkresy + kvóty)** po krocích.
+**Order (decided):** first **Phase 1 (cameras)** as a self-contained usable thing, then
+**Phase 2 (drawings + dimensions)** step by step.
 
-**Vývojová větev:** `master`. Kompatibilita se stable = neškodné varování
-stačí (viz níže).
+**Development branch:** `master`. Compatibility with stable = a harmless warning is enough (see
+below).
 
-**Názvosloví:** práci dělíme na **fáze** (Fáze 0 baseline, Fáze 1 kamery,
-Fáze 2 výkresy); uvnitř fáze jsou očíslované **kroky**. Ke každé fázi patří
-i její **testy** — bez zelených testů není fáze hotová.
+**Terminology:** work is split into **phases** ("Fáze N" in older commits and code comments), with
+numbered **steps** inside. Each phase includes its **tests** — it is not done until they are green.
 
----
-
-## Stav implementace
-
-- **Fáze 0 (baseline)** — ✅ **HOTOVO**. Build masteru, `ctest` baseline zelený
-  (2721 testů). Pozn.: hrstka `preview-*`/`render-*` image testů je flaky pod
-  softwarovým GL (llvmpipe) při `-j`, v `-j1` projdou — nejde o regresi.
-- **Fáze 1 (kamery)** — ✅ **HOTOVO** (větev `cam_and_drawings`, 5 commitů nad
-  `master`, viz níže). Builtin `camera()`, neviditelná geometrie, sběr kamer,
-  převod matice→pohled, offscreen render snímků (s barvami z `color()`), dok
-  „Cameras" + Save PNG, drátěné frustumy v 3D, `marker=`, skrytí frustumu v F6.
-  Unit + regresní (`dump/echo-camera-node`) testy zelené; ověřeno i vizuálně v
-  GUI.
-  - Commity: `f934423bd` jádro+math+testy · `e58cdc857` engine+dok+F5 ·
-    `a88628d89` frustum · `859caac72` `marker=` · `b359bb7ab` skrytí frustumu v F6.
-  - Volitelné navazující (mimo kroky 1–9): CLI `--export-cameras` (headless
-    dávkový render z kamer + odemkne render regresní test), GUI test doku.
-- **Fáze 2 (výkresy + kvóty)** — ✅ **HOTOVO** (rozsah A + B + `kvota=` cukr;
-  zatím jen **délková kvóta dvou bodů**; interaktivní vkládání kotev klikáním do
-  holého povrchu „C" i průměr/úhel = pozdější rozšíření).
-  - **2A** (commit `dff6172c8`): dok „Drawing" se třemi ortho pohledy
-    (nárys/bokorys/půdorys), `render_ortho_view` (OpenCSG, barvy zachovány),
-    obnova po F5, Save Sheet.
-  - **2B-1** (`4fa85cb64`): `dimref("name", kvota=…)` uzel + `collectDimrefs`
-    (neviditelný, prázdná geometrie); dump/echo testy.
-  - **2B-2** (`17e2f866a`): parsování `// @dim A B [proj=…] [label=…]` +
-    `kvota=` sugar; přepočet délky z world-pozic; 2D overlay (body + kóty)
-    projekcí world→pixel přes GL matice renderu.
-  - **2B-3** (`21ae9d742`): klik dvou bodů v pohledu → zápis `// @dim` (projekce
-    dle pohledu). Vše ověřeno vizuálně v GUI.
-  - **2C-1/2** (`d6bb8dce8`): odsazené kóty — `offset=` v `@dim` (mm v rovině
-    pohledu), vynášecí čáry + šipky; **tahatelné myší** v 2D → po puštění se
-    `offset=` zapíše zpět do zdroje. Ortho render s okrajem (fov=75) + clamp
-    labelu, ať odsazené kóty nezmizí za okrajem.
-  - **2C-3** (`e8a19803a`): dimref body (modré křížky) + čáry kót (červené) i
-    v **hlavním 3D pohledu** (jako frustumy kamer; skryté v F6).
-- **Fáze 3 (OBJ export s barvami / `.mtl`)** — ✅ **HOTOVO** (commit `dfd3a8b86`).
-  `export_obj.cc` seskupí facy podle barvy → sesterský `.mtl`
-  (`newmtl`/`Kd`/`d`), odkaz `mtllib`. Bezbarvý model + stdout zůstávají
-  **bit-identické**. Regresní test `export-obj_color-export` zelený.
-  **Ověřeno v Blenderu 4.3.2** (headless import): OBJ+MTL → 1 mesh, 3 materiály
-  se správnými barvami včetně průhlednosti (α=0.5). 3MF cesta funguje na
-  oficiálních buildech blender.org ≥ 4.1 (Debianní `blender` dfsg balík 3MF
-  addon nemá zabalený).
-- **Fáze 4 (navazující)** — ✅ **HOTOVO** (větev `cam_and_drawings`, commity
-  `Phase 4A/4B/4C/4D`). 4A CLI `--export-cameras`; 4B měřicí režimy +
-  duplicitní kotvy `A#i` + ⌀/R + úhel + chain/running; 4C vektorový výkres
-  (silueta+crease, hidden-line přes CPU depth buffer, SVG+DXF); 4D zoom/pan +
-  pravý klik skok do zdroje. Ověřeno vizuálně v GUI; relevantní regrese
-  (dimref/camera/obj dump-echo) zelené.
-
-- **Fáze 14 (`bend()`)** — ✅ **HOTOVO** (2026-07-23). Builtin `bend(at, r, angle,
-  xlim, ylim, zlim)` ohýbá i importovaná STL (nelineární mapa pod úrovní meshe,
-  což knihovny jako BOSL2 neumí). Analytická C1 mapa, dělení trojúhelníků jen
-  v pásmu ohybu a na rovinách masky, detekce trhlin a minimálního poloměru,
-  zachované barvy facy. **14B**: zbytek modelu se klasifikuje podle **souvislosti
-  meshe** — co visí na ohýbaném konci, jede tuze s ním (široká plocha za úzkým
-  žebrem), co visí na pevné části, stojí; nespojené skořepiny podle vlastní
-  polohy. 26 testů (dump/echo, obrazové na obou backendech, export-stl,
-  11 unit testů) zelených.
-
-- **Fáze 15 (`view()` — pohledy)** — ✅ **HOTOVO** (2026-07-27; 15A–F). Jádro
-  jazyka + GUI přepínač + headless dávka + strukturální scoping anotací.
-  Přepínatelné „pohledy" = pojmenované stavy modelu (`view("jméno"){ … }`):
-  jedna aktivní cesta ve **stromu pohledů**, re-instanciace při přepnutí,
-  akumulace **dolů** (vnější geometrie i anotace platí i uvnitř). Default =
-  **root** (jen společné, dnešní chování).
-  - **HOTOVO 15A/B**: builtin `view()` + `ViewNode` (průhledný kontejner) +
-    speciální proměnná `$view` (vektor stringů = zbývající aktivní cesta); děti se
-    instanciují jen na aktivní cestě, s převázáním `$view := tail`. Testy
-    `dump/echo-view-node` (default root) + `dump-view-active`
-    (`--model-view assembly/exploded`) zelené; vnoření/akumulace ověřeny.
-  - **HOTOVO 15C**: GUI přepínač (combo na editor-toolbaru, strom s odsazením),
-    skrytý bez `view()`; výběr → recompile s aktivní cestou → **preview, kamery
-    i výkres se přepočtou z re-instanciovaného stromu** (per-view geometrie
-    „zadarmo", protože obojí projektuje `rootNode`).
-  - **HOTOVO 15F**: headless `--model-view A` (single), opakované/`A/B` (seznam),
-    `--all-model-views` (všechny) → soubor na pohled (tag ve jméně). Ověřeno na
-    STL exportech.
-  - **HOTOVO 15D/E**: strukturální scoping anotací podle obalujícího `view()`
-    bloku. `src/gui/ViewScope.{h,cc}` (pure, unit-test `ViewScope_test.cc`, 26
-    assertions): brace-matching → rozsahy bloků, `ownerPath(řádek)`, `isPrefix`
-    (viditelnost = owner je prefix aktivní cesty), `insertLine` (cíl zápisu).
-    `refreshDrawingViews` filtruje kóty/labely podle owner-prefixu a vybírá
-    **nejhlubší `// @sheet` na aktivní cestě** (per-view list). Klikané `// @dim`/
-    `// @label` a `// @sheet` se píšou **dovnitř aktivního bloku** (root → EOF).
-    Bez `view()` = chování identické jako dřív.
-
-- **Fáze 16 (CLI kamery per-view + CLI výkres)** — ✅ **HOTOVO** (2026-07-27; 16A+16B).
-  - **16A**: `--export-cameras` respektuje výběr pohledů — `--model-view A`
-    vyrenderuje i kamery uvnitř `view("A")`, `--all-model-views` projede všechny
-    (tag pohledu ve jméně). `export_cameras` přepsán na smyčku přes pohledy,
-    sdílený `resolveViewSpecs` s `cmdline`.
-  - **16B**: CLI export **technického výkresu** vybraných pohledů —
-    `--export-drawing <prefix>` (+ `--drawing-format svg|pdf|png|dxf`). Recykluje
-    celý GUI pipeline (běží headless pod offscreen `QApplication`), respektuje
-    `--model-view`/`--all-model-views`. Přidán i **PNG** export (i do GUI doku).
-    Ověřeno (SVG/PNG, single/all); regrese zelené.
+**Line numbers:** references to existing code were updated on 2026-12-23. References marked † belong to
+the problem analysis of a phase: they point into the code as it was then, since rewritten.
 
 ---
 
-## Fáze 0 — baseline (než sáhneme na kód)  ✅ HOTOVO
+## Implementation status
 
-Cíl: mít jistotu, na čem stavíme, a referenci pro „nerozbilo se nic navíc".
-
-1. Založit **git branch** pro vývoj (nesahat na `master` napřímo).
-2. **Přeložit nezměněný `master`** (viz `README.md`; případně doladit
-   závislosti/GL).
-3. **Projet celou testovací sadu** z build adresáře:
-   `ctest -j8` (render/GUI testy přes `xvfb-run ctest`, viz `doc/testing.md`).
-4. **Zaznamenat výsledek** (co je zelené / co selhává už teď) do poznámky —
-   to je baseline. Existující `dump`/`echo`/`render` testy musí zůstat
-   stejné i po všech našich změnách (naše neviditelné uzly nesmí změnit
-   žádný stávající výstup).
-
-Bez úspěšné Fáze 0 nezačínáme psát kód.
-
----
-
-## Fáze 1 — kamery v modelu  ✅ HOTOVO (viz Stav implementace výše)
-
-### Zadání
-Umístit do modelu jednu či více kamer s parametry (rozlišení, ohnisko).
-Na stisk klávesy / z menu se otevře okno, kam se vyrenderuje snímek z každé
-kamery **včetně barev z `color()`** (což řeší, že Blender barvy z STL
-nepřečte). Jinak kamera nic nedělá a je neviditelná v exportu/renderu.
-
-### Rozhodnutí
-- **Definice = builtin modul `camera(...)`** (ne komentář) — umožňuje
-  standardní pozicování přes `translate()/rotate()`.
-- **Objektiv = ohnisko + senzor**: `camera(focal=35, sensor=24, width=1920,
-  height=1080)`. FOV se dopočítá: `fov_v = 2·atan(sensor/(2·focal))`
-  (`sensor` = svislý rozměr senzoru v mm, default 24 = full-frame).
-  Volitelně povolit i přímé `fov=` jako alternativu.
-- **Obnova snímků = automaticky po každém preview (F5)**, ale renderovat
-  jen když je dok kamer viditelný.
-- **Marker v hlavním 3D pohledu = ANO**: u každé kamery vykreslit
-  **drátěný čtyřboký jehlan (frustum)** ukazující pozici, směr pohledu a FOV.
-- **Kompatibilita se stable**: `camera()` je tam neznámý modul → vypíše
-  `Ignoring unknown module 'camera'`, model se vyrenderuje identicky.
-  Do modelu NEdávat `module camera(){}` (přebilo by builtin).
-
-### Konvence
-- Kamera kouká podél lokálního **−Z**, up = **+Y** (upřesnit/ověřit při
-  implementaci; vyřešit roll z transformační matice).
-
-### Kroky implementace
-1. **Jádro:** `CameraNode : AbstractNode` (`src/core/CameraNode.{h,cc}`),
-   bez geometrie. Pole: `focal, sensor` (nebo `fov`), `pixel_width/height`,
-   `name`, `projection`. Šablona `ColorNode`.
-2. **Registrace:** `register_builtin_camera()` + zápis v `Builtins.cc`.
-3. **Prázdná geometrie:** ošetřit `CameraNode` v `GeometryEvaluator` /
-   `CSGTreeEvaluator`, aby vracel prázdno (nesmí rozbít preview/render/
-   export/měření).
-4. **Sběr kamer:** `collectCameras(node, parentMatrix)` — průchod `rootNode`,
-   akumulace `TransformNode::matrix`, u `CameraNode` uložit world-matici +
-   parametry.
-5. **Převod:** z world-matice odvodit eye/center/up → nastavit `Camera`
-   (příp. přidat `Camera::setFromMatrix(...)`). Ohnisko→FOV dle vzorce výše.
-6. **Render snímku:** offscreen přes **preview renderer** (`OpenCSGRenderer` /
-   `prepare_preview` z `export_png.cc`) do FBO → `QImage` (zachytí barvy).
-7. **Dok kamer:** `CameraViewDock` (šablona `AIDock`): seznam/taby kamer,
-   náhled, tlačítko **Uložit PNG**. Registrace v `setupDocks()`.
-8. **Marker v 3D:** v `QGLView` po vykreslení scény nakreslit drátěný
-   frustum pro každou kameru (z dat `collectCameras`).
-9. **Napojení obnovy:** po dokončení preview (`csgRender`) přesbírat kamery,
-   překreslit markery vždy, snímky jen když je dok viditelný.
-
-### Testy (součást fáze — bez zelených testů není hotovo)
-- **Unit (Catch2)** — nejcennější, deterministické, bez GL: převod
-  `focal+sensor → fov`; `collectCameras` (strom translate→rotate→camera →
-  ověřit world-matici/pozici); `Camera::setFromMatrix`. Uložit jako
-  `*_test.cc`; **pozor:** glob bere jen `src/utils/*_test.cc` a
-  `src/gui/*_test.cc` (`CMakeLists.txt:1574`) → čistou logiku dát do
-  `src/utils/`, nebo glob rozšířit.
-- **Regresní `dump`/`echo`** — `.scad` s `camera(...)` ověří, že se parsuje a
-  vytvoří **prázdný uzel** (nerozbije CSG strom). Vzor už v repu:
-  `dump-cli-view-variables-7` / `echo-cli-view-variables-7`
-  (`tests/data/scad/misc/test-view-variables.scad`,
-  `tests/CMakeLists.txt:1108-1118`). Soubor pod
-  `tests/data/scad/3D/features/` se auto-globne do dump/echo/render/preview.
-- **Regresní `render` (PNG)** — `camera()` vyrenderovaná normálně je v
-  exportu **neviditelná** (frustum je jen preview overlay). Vzor:
-  `openscad-cam*` nad `camera-tests.scad` (`tests/CMakeLists.txt:1120-1150`).
-- **Regenerace zlatých souborů:** `TEST_GENERATE=1 ctest -R <test>` →
-  **ručně ověřit** → `ctest -R <test>`.
-- **Nerozbití:** porovnat plnou `ctest` proti baseline z Fáze 0 — stávající
-  dump/echo/render nesmí zčervenat.
-
-### Rizika
-- (3) korektní ignorování `CameraNode` v geometrii;
-- (6) offscreen render sdílený s hlavním GL kontextem;
-- (5) roll / orientace při převodu 4×4 matice na `Camera`.
+- **Phase 0 (baseline)** — ✅ **DONE**. Master builds, `ctest` baseline green (2721 tests). Note: a
+  handful of `preview-*`/`render-*` image tests are flaky under software GL (llvmpipe) with `-j`;
+  they pass with `-j1` — not a regression.
+- **Phase 1 (cameras)** — ✅ **DONE** (branch `cam_and_drawings`, 5 commits on top of `master`).
+  Builtin `camera()`, invisible geometry, camera collection, matrix→view conversion, offscreen
+  snapshot render (with `color()` colors), "Cameras" dock + Save PNG, wireframe frustums in 3D,
+  `marker=`, frustums hidden in F6. Unit + regression (`dump/echo-camera-node`) tests green; also
+  verified visually in the GUI.
+  - Commits: `f934423bd` core+math+tests · `e58cdc857` engine+dock+F5 · `a88628d89` frustum ·
+    `859caac72` `marker=` · `b359bb7ab` frustum hidden in F6.
+  - Optional follow-up (outside steps 1–9): CLI `--export-cameras` (headless batch render, also
+    unlocks a render regression test), GUI test of the dock.
+- **Phase 2 (drawings + dimensions)** — ✅ **DONE** (scope A + B + `kvota=` sugar; only the
+  **two-point length dimension** at this point; interactive anchor creation by clicking a bare
+  surface ("C") and diameter/angle = later extensions).
+  - **2A** (`dff6172c8`): "Drawing" dock with three ortho views (front/side/top),
+    `render_ortho_view` (OpenCSG, colors kept), refresh after F5, Save Sheet.
+  - **2B-1** (`4fa85cb64`): `dimref("name", kvota=…)` node + `collectDimrefs` (invisible, empty
+    geometry); dump/echo tests.
+  - **2B-2** (`17e2f866a`): parsing `// @dim A B [proj=…] [label=…]` + `kvota=` sugar; length
+    recomputed from world positions; 2D overlay (points + dimensions) by world→pixel projection
+    with the render's GL matrices.
+  - **2B-3** (`21ae9d742`): click two points in a view → writes `// @dim` (projection from the
+    view). Verified visually in the GUI.
+  - **2C-1/2** (`d6bb8dce8`): offset dimensions — `offset=` in `@dim` (mm in the view plane),
+    extension lines + arrows; **draggable** in 2D → on release `offset=` is written back to the
+    source. Ortho render with a margin (fov=75) + label clamp so offset dimensions do not vanish
+    past the edge.
+  - **2C-3** (`e8a19803a`): dimref points (blue crosses) + dimension lines (red) also in the
+    **main 3D view** (like camera frustums; hidden in F6).
+- **Phase 3 (OBJ export with colors / `.mtl`)** — ✅ **DONE** (`dfd3a8b86`). `export_obj.cc` groups
+  faces by color → companion `.mtl` (`newmtl`/`Kd`/`d`), `mtllib` reference. Colorless models +
+  stdout stay **bit-identical**. Regression test `export-obj_color-export` green. **Verified in
+  Blender 4.3.2** (headless import): OBJ+MTL → 1 mesh, 3 materials with correct colors including
+  transparency (α=0.5). The 3MF path works in official blender.org builds ≥ 4.1 (Debian's `blender`
+  dfsg package does not ship the 3MF addon).
+- **Phase 4 (follow-ups)** — ✅ **DONE** (commits `Phase 4A/4B/4C/4D`). 4A CLI `--export-cameras`;
+  4B measuring modes + duplicate anchors `A#i` + ⌀/R + angle + chain/running; 4C vector drawing
+  (silhouette+crease, hidden-line via CPU depth buffer, SVG+DXF); 4D zoom/pan + right-click jump to
+  source. Verified visually in the GUI; relevant regressions (dimref/camera/obj dump-echo) green.
+- **Phase 14 (`bend()`)** — ✅ **DONE** (2026-07-23). Builtin `bend(at, r, angle, xlim, ylim, zlim)`
+  bends imported STL too (nonlinear map below mesh level, which libraries like BOSL2 cannot do).
+  Analytic C1 map, triangles split only in the bend band and at mask planes, detection of tears and
+  minimum radius, face colors kept. **14B**: the rest of the model is classified by **mesh
+  connectivity** — what hangs on the bent end moves rigidly with it (a wide plate behind a narrow
+  rib), what hangs on the fixed part stays; disconnected shells go by their own position. 26 tests
+  (dump/echo, images on both backends, export-stl, 11 unit tests) green.
+- **Phase 15 (`view()`)** — ✅ **DONE** (2026-07-27; 15A–F). Language core + GUI selector + headless
+  batch + structural annotation scoping. Views = named model states (`view("name"){ … }`): one
+  active path in a **view tree**, re-instantiation on switch, accumulation **downwards** (outer
+  geometry and annotations also apply inside). Default = **root** (common only, previous behavior).
+  - **15A/B**: builtin `view()` + `ViewNode` (transparent container) + special variable `$view`
+    (vector of strings = remaining active path); children are instantiated only on the active path,
+    rebinding `$view := tail`. Tests `dump/echo-view-node` (default root) + `dump-view-active`
+    (`--model-view assembly/exploded`) green; nesting/accumulation verified.
+  - **15C**: GUI selector (combo in the editor toolbar, indented tree), hidden without `view()`;
+    selection → recompile with the active path → **preview, cameras and drawing are recomputed from
+    the re-instantiated tree** (per-view geometry "for free", as both project `rootNode`).
+  - **15F**: headless `--model-view A` (single), repeated / `A/B` (list), `--all-model-views` → one
+    file per view (tag in the name). Verified on STL exports.
+  - **15D/E**: structural annotation scoping by the enclosing `view()` block.
+    `src/gui/ViewScope.{h,cc}` (pure, unit test `ViewScope_test.cc`, 26 assertions): brace matching
+    → block ranges, `ownerPath(line)`, `isPrefix` (visible = owner is a prefix of the active path),
+    `insertLine` (write target). `refreshDrawingViews` filters dimensions/labels by owner prefix and
+    picks the **deepest `// @sheet` on the active path** (per-view sheet). Clicked `// @dim`/
+    `// @label` and `// @sheet` are written **inside the active block** (root → EOF). Without
+    `view()` the behavior is identical to before.
+- **Phase 16 (per-view CLI cameras + CLI drawing)** — ✅ **DONE** (2026-07-27; 16A+16B).
+  - **16A**: `--export-cameras` honors view selection — `--model-view A` also renders cameras inside
+    `view("A")`, `--all-model-views` goes through all (view tag in the name). `export_cameras`
+    rewritten as a loop over views, `resolveViewSpecs` shared with `cmdline`.
+  - **16B**: CLI export of the **technical drawing** of selected views — `--export-drawing <prefix>`
+    (+ `--drawing-format svg|pdf|png|dxf`). Reuses the whole GUI pipeline (runs headless under an
+    offscreen `QApplication`), honors `--model-view`/`--all-model-views`. **PNG** export added (also
+    in the GUI dock). Verified (SVG/PNG, single/all); regressions green.
 
 ---
 
-## Fáze 2 — technické výkresy a kvóty  ✅ HOTOVO (A + B + cukr; viz Stav výše)
+## Phase 0 — baseline (before touching code)  ✅ DONE
 
-### Zadání
-Nárys / bokorys / půdorys (ortografické pohledy) + **délkové kvóty mezi dvěma
-body**. Kvóty žijí v `.scad` a **aktualizují se se změnou zdrojáku**. Dnes autor
-používá FreeCAD openscad branch, kde po vytvoření modelu už nejde editovat — to
-je hlavní bolest.
+Goal: be sure what we build on, and have a reference for "nothing else broke".
 
-**Rozsah pro teď:** implementujeme **A + B (+ cukr)**. Zatím **jen délková kvóta
-dvou bodů**. Interaktivní vkládání nových kotev klikáním do holého povrchu (C)
-**zatím neděláme** (viz níže). Průměr/poloměr/úhel apod. = **pozdější rozšíření**.
-Dojem autora: **B s cukrem může být samo o sobě dost dobré.**
+1. Create a development **git branch** (do not touch `master` directly).
+2. **Build unmodified `master`** (see `README.md`; tune dependencies/GL if needed).
+3. **Run the whole test suite** from the build directory: `ctest -j8` (render/GUI tests through
+   `xvfb-run ctest`, see `doc/testing.md`).
+4. **Record the result** (green / already failing) — that is the baseline. Existing
+   `dump`/`echo`/`render` tests must stay the same after all our changes (our invisible nodes must
+   not change any existing output).
 
-### Datový model (ROZHODNUTO)
-- **`dimref("jmeno")`** = pojmenovaný **neviditelný marker-uzel** (stejný typ
-  jako kamera). Zapsaný ve stejném `translate()/rotate()` jako objekt se s ním
-  **hýbe automaticky** (sdílená transformace). World-pozice se sbírá **stejným
-  kódem jako kamery** (obdoba `collectCameras` → `collectDimrefs`).
-- **Kvóta se odkazuje na DVA pojmenované `dimref`** (ne „stejný název = pár"):
-  `// @dim A B popisek proj=… offset=… dir=…`. Důvody: jedna kotva jde
-  **znovupoužít** ve víc kótách i ve víc projekcích; veškerá **prezentace**
-  (popisek, offset, směr, **projekce**) je na jednom editovatelném místě.
-- **Projekce je pole kvóty** (`proj=front|side|top`), ne kotvy — kvóta se typicky
-  kreslí **jen v jedné** projekci.
-- **Hodnota se počítá až při renderu** = vzdálenost world-pozic dvou bodů →
-  aktualizuje se sama. Popisek buď spočítaný, nebo ručně přepsaný.
-- **Sběr kvót je na JEDNOM místě** (jeden collector), který vrací kvóty ze
-  **dvou zdrojů**: (a) explicitní `@dim` řádky, (b) `kvota=` cukr (níže). Díky
-  tomu je cukr jen další větev — přidatelný bez přepisu overlay/editoru.
-
-### `kvota=` cukr (additivní, plánováno hned v B)
-- Zkratka pro **minimum psaní bez klikání**: `dimref(kvota="sirka")` na dvou
-  uzlech → collector **automaticky** vyrobí kvótu `sirka` mezi nimi (interní
-  názvy dimref si dogeneruje). Rozloží se (desugar) na základní model.
-- **Vznik** přes zkratku (defaultní prezentace); **doladění** offsetu/projekce
-  v doku dopíše explicitní `// @dim sirka …` (nebo parametry) jako override.
-- Je to vědomě „stejný `kvota=` → pár" — jako **cukr** to vadí nemůže: kdo
-  potřebuje sdílet kotvu do víc kót, sáhne po explicitním `@dim`.
-
-### Vykreslení + výběr (jádro B — proč je snadné)
-- Kvóta = **2D overlay** v doku výkresu: projekce world-bodů do aktuálního ortho
-  pohledu, šipky + text v Qt. **Žádný zápis do geometrie.**
-- **Výběr existujících `dimref` v 2D je snadné:** world-pozice známe (collector)
-  → dopředná projekce do 2D → nakreslit **klikací puntík s názvem** → klik dvou
-  puntíků sestaví kvótu (zápis `@dim`). Je to jen dopředná projekce **známých**
-  bodů — žádná re-detekce geometrie. Alternativa: výběr jmen ze seznamu.
-- Drobnosti (ne blokery): překryv projekcí (dva dimref na stejné 2D místo →
-  řešit v jiné projekci / seznamem), popisky puntíků pro jednoznačnost.
-
-### Hranice automatiky
-- Posun/rotace objektu → bod jede s ním zadarmo. ✅
-- Změna **velikosti** objektu (bod na pohybující se stěně) → funguje jen když je
-  bod vyjádřený **stejnou proměnnou** jako rozměr (`translate([w,0,0])
-  dimref("A")`). **Automatická re-detekce geometrického prvku po libovolné
-  editaci obecně NEJDE** — trackujeme přes transformace a proměnné, ne přes
-  re-detekci geometrie.
-
-### Kroky (A/B)
-- **A:** dok „Výkres" s ortografickými pohledy (nárys/bokorys/půdorys, reuse
-  ortho kamery z Fáze 1). Jen prohlížení.
-- **B:** `dimref` uzel + `collectDimrefs`; čtení `// @dim` (+ `kvota=` cukr);
-  přepočet délky z world-pozic; **2D overlay kvót**; **výběr dimref v 2D** →
-  zápis/úprava `@dim`; formulářový/klikací editor kvót v doku.
-- **„C" (interaktivní vkládání nových `dimref` klikáním do holého povrchu) —
-  ZRUŠENO** (rozhodnutí autora). Kotvy píše uživatel ručně ve 3D kódu; klikáním
-  se jen sestavují kvóty z existujících dimref (to je součást B).
-
-### Testy (součást fáze)
-- **Unit (Catch2)** — přepočet délky kvóty z world-pozic; `collectDimrefs`
-  (sdílí kód s kamerami); parsování `// @dim` i `kvota=` desugar.
-- **Regresní `dump`/`echo`** — `dimref` je prázdný uzel, nerozbije CSG strom
-  (vzor: `dump/echo-camera-node`).
-- **GUI test** (`src/guitests/`, styl `TestMainWindow`) — round-trip: vybrat
-  dva dimref → vložit `@dim` → upravit offset/projekci → ověřit text v editoru.
-
-### Fáze 2E — konfigurace doku + editace kót (🔶 rozpracováno)
-Požadavky autora, seskupené podle náročnosti:
-
-**Rychlé (per-kóta atributy + přepínače doku):**
-- **2E-1 ✅** (`dcb1144bb`) **label šablona + přesnost + šipky** — `label="… %f …"`
-  (dosadí délku, `prec=N` přesnost), `arrows=in|out`. Uvozovkovaný label.
-  Ověřeno („šířka 40.0 mm").
-- **2E-3 ✅** (`37740ed4e`) **posun labelu** — `laboff=du,dv`, tažení labelu →
-  zápis zpět. Ověřeno.
-- **2E-2 ✅** (`b620023ac`) **vypnout referenční tečky** — checkbox „Reference
-  points" skryje dimref tečky+jména (labely kót zůstanou). Ověřeno.
-- **2E-4 ✅** (`cb7d36fc9`) dropdown pro koincidentní body — klik na místo s víc
-  dimref → menu s výběrem (A/H1). Ověřeno.
-- Pozn.: editace atributů jde vždy i přímo v `@dim` řádku.
-- **2E-5 🔶 UI editace kóty** — dostupné z projekcí **dvojklikem na kótu nebo
-  její label** → malý dialog: šablona labelu (`%f`), přesnost, šipky in/out,
-  projekce. Zapisuje tytéž `@dim` tokeny; ruční editace v kódu zůstává.
-
-**Střední (režimy doku):**
-- **✅ Barevný vs. čárový (černobílý) režim** (`fcb9db24b`) — checkbox „Line
-  drawing (b&w)": barvy `color()` potlačeny (bílé plochy přes technické
-  color-scheme) + viditelné hrany. `render_ortho_view` je teď soběstačný.
-  Pozn.: opraven dangling pointer (GLView drží color-scheme přes pointer →
-  scheme musí být statické) + inicializace edge shaderu offscreen.
-
-**✅ Export v měřítku (SVG + PDF)** (`286bc3e67`):
-- Náhled v doku zůstává responsivní; měřítko je vlastnost exportu. Spinbox
-  „Scale 1:N" + tlačítko „Export SVG/PDF…".
-- Výstup vektor **SVG i PDF**, jednotky **mm**, bez omezení papírem. Geometrie
-  v měřítku (model-mm : výkres-mm), **popisky/šipky pevné pt velikosti** (pravý
-  vektorový `<text>`, čitelné při jakémkoli měřítku). Model jako vložený raster
-  ve správné mm velikosti, overlay (čáry/šipky/text) vektor přes QPainter na
-  `QSvgGenerator`/`QPdfWriter`. Ověřeno: SVG 504×1513 mm + PDF %PDF-1.4.
+No code is written before Phase 0 succeeds.
 
 ---
 
-## Fáze 4 — navazující (✅ HOTOVO)
+## Phase 1 — in-model cameras  ✅ DONE (see Implementation status)
 
-Implementováno na větvi `cam_and_drawings` (commity `Phase 4A/4B/4C/4D`):
-- **4A** — CLI `--export-cameras <prefix>`: headless dávkový render všech
-  `camera()` do `<prefix>_<name>.png` (reuse `render_camera_preview`, zachová
-  barvy `color()`). Samostatná cesta v `openscad.cc`, bez `-o`.
-- **4B** — kóty: `measure=direct|planar|h|v` (4 režimy vůči projekci, `h`/`v`
-  osově zarovnané); index-kvalifikované duplicitní kotvy `A#i` + varování +
-  self-correcting re-klik; **⌀/R** (`dimref(d=/r=)` + `@dim … kind=diameter|
-  radius angle=`); **úhel** (`@dim angle V A B`, exaktní 3D); **chain/running**
-  série kót.
-- **4C** — vektorový výkres: `FeatureEdges` (silueta = per-hrana front/back-
-  facing, crease dle dihedrálu, boundary; welding vrcholů), **hidden-line přes
-  CPU depth buffer**, výstup **SVG i DXF** (tlačítko „Line drawing (vector)…"
-  v doku). Facety hladkých ploch mizí; okluze se řeší z-bufferem.
-- **4D** — UX doku: **zoom (kolečko) + pan (tažení)** per-view přes
-  `userZoom/userPan`; **pravý klik = skok do zdroje** (kóta → `@dim` řádek,
-  dimref kotva → `dimref()` řádek), levý zůstává na tvorbu/tahání kót.
+### Requirements
+Place one or more cameras with parameters (resolution, focal length) in the model. A key / menu item
+opens a window with an image rendered from each camera, **including `color()` colors** (solves
+Blender not reading colors from STL). Otherwise the camera does nothing and is invisible in
+export/render.
 
-Detailní návrh jednotlivých bodů níže.
+### Decisions
+- **Definition = builtin module `camera(...)`** (not a comment) — allows normal positioning with
+  `translate()/rotate()`.
+- **Lens = focal length + sensor**: `camera(focal=35, sensor=24, width=1920, height=1080)`. FOV is
+  computed: `fov_v = 2·atan(sensor/(2·focal))` (`sensor` = vertical sensor size in mm, default 24 =
+  full frame). Direct `fov=` allowed as an alternative.
+- **Snapshot refresh = automatically after every preview (F5)**, but render only when the camera dock
+  is visible.
+- **Marker in the main 3D view = YES**: a **wireframe pyramid (frustum)** per camera showing
+  position, view direction and FOV.
+- **Compatibility with stable**: `camera()` is an unknown module there → prints
+  `Ignoring unknown module 'camera'`, the model renders identically. Do NOT put `module camera(){}`
+  in the model (it would override the builtin).
+
+### Convention
+- The camera looks along local **−Z**, up = **+Y** (refine/verify during implementation; get roll
+  from the transformation matrix).
+
+### Implementation steps
+1. **Core:** `CameraNode : AbstractNode` (`src/core/CameraNode.{h,cc}`), no geometry. Fields: `focal,
+   sensor` (or `fov`), `pixel_width/height`, `name`, `projection`. Template `ColorNode`.
+2. **Registration:** `register_builtin_camera()` + entry in `Builtins.cc`.
+3. **Empty geometry:** handle `CameraNode` in `GeometryEvaluator` / `CSGTreeEvaluator` to return
+   nothing (must not break preview/render/export/measuring).
+4. **Collecting cameras:** `collectCameras(node, parentMatrix)` — walk `rootNode`, accumulate
+   `TransformNode::matrix`, store world matrix + parameters for each `CameraNode`.
+5. **Conversion:** derive eye/center/up from the world matrix → set up `Camera` (possibly add
+   `Camera::setFromMatrix(...)`). Focal length→FOV by the formula above.
+6. **Snapshot render:** offscreen through the **preview renderer** (`OpenCSGRenderer` /
+   `prepare_preview` from `export_png.cc`) into an FBO → `QImage` (captures colors).
+7. **Camera dock:** `CameraViewDock` (template `AIDock`): camera list/tabs, preview, **Save PNG**
+   button. Registered in `setupDocks()`.
+8. **3D marker:** in `QGLView`, after drawing the scene, draw a wireframe frustum for each camera
+   (from `collectCameras` data).
+9. **Refresh hookup:** when preview (`csgRender`) finishes, re-collect cameras, always redraw
+   markers, snapshots only when the dock is visible.
+
+### Tests (part of the phase)
+- **Unit (Catch2)** — most valuable, deterministic, no GL: `focal+sensor → fov` conversion;
+  `collectCameras` (translate→rotate→camera tree → check world matrix/position);
+  `Camera::setFromMatrix`. **Note:** the glob takes only `src/utils/*_test.cc` and
+  `src/gui/*_test.cc` (at that time; now also `core`, `geometry`, `io`, `libsvg`, `CMakeLists.txt:1644`) → put pure logic in `src/utils/` or extend the glob.
+- **Regression `dump`/`echo`** — `.scad` with `camera(...)` checks that it parses and creates an
+  **empty node** (does not break the CSG tree). Pattern: `dump-cli-view-variables-7` /
+  `echo-cli-view-variables-7` (`tests/data/scad/misc/test-view-variables.scad`,
+  `tests/CMakeLists.txt:1214-1221`). A file under `tests/data/scad/3D/features/` is auto-globbed
+  into dump/echo/render/preview.
+- **Regression `render` (PNG)** — a normally rendered `camera()` is **invisible** in export (the
+  frustum is only a preview overlay). Pattern: `openscad-cam*` over `camera-tests.scad`
+  (`tests/CMakeLists.txt:1255-1279`).
+- **Regenerating golden files:** `TEST_GENERATE=1 ctest -R <test>` → **verify by hand** →
+  `ctest -R <test>`.
+- **No breakage:** compare full `ctest` with the Phase 0 baseline — existing dump/echo/render must
+  not turn red.
+
+### Risks
+- (3) correctly ignoring `CameraNode` in geometry; (6) offscreen render sharing the main GL context;
+  (5) roll / orientation when converting a 4×4 matrix to `Camera`.
+
+---
+
+## Phase 2 — technical drawings and dimensions  ✅ DONE (A + B + sugar; see Status)
+
+### Requirements
+Front / side / top (orthographic) views + **length dimensions between two points**. Dimensions live
+in `.scad` and **update when the source changes**. Previously the author used the FreeCAD openscad
+branch, where the model can no longer be edited after it is created — the main pain.
+
+**Scope for now:** **A + B (+ sugar)**, **two-point length dimensions only**. Interactive creation of
+new anchors by clicking a bare surface (C) is **not done for now** (see below).
+Diameter/radius/angle etc. = **later extension**. Author's impression: **B with sugar may be good
+enough by itself.**
+
+### Data model (DECIDED)
+- **`dimref("name")`** = named **invisible marker node** (same kind as the camera). Written inside
+  the same `translate()/rotate()` as the object, it **moves with it automatically** (shared
+  transformation). World positions are collected by the **same code as cameras** (`collectCameras` →
+  `collectDimrefs`).
+- **A dimension references TWO named `dimref`s** (not "same name = pair"):
+  `// @dim A B label proj=… offset=… dir=…`. Reasons: one anchor can be **reused** in several
+  dimensions and projections; all **presentation** (label, offset, direction, **projection**) is in
+  one editable place.
+- **Projection is a field of the dimension** (`proj=front|side|top`), not of the anchor — a dimension
+  is typically drawn in **only one** projection.
+- **The value is computed at render time** = distance of the two world positions → updates itself.
+  The label is either computed or overridden by hand.
+- **Dimensions are collected in ONE place** (one collector) from **two sources**: (a) explicit `@dim`
+  lines, (b) `kvota=` sugar (below). So the sugar is just another branch — it can be added without
+  rewriting the overlay/editor.
+
+### `kvota=` sugar (additive, planned right in B)
+- Shortcut for **minimal typing without clicking**: `dimref(kvota="width")` on two nodes → the
+  collector **automatically** creates dimension `width` between them (generates internal dimref
+  names). Desugars to the basic model.
+- **Created** by the shortcut (default presentation); **fine-tuning** offset/projection in the dock
+  writes an explicit `// @dim width …` (or parameters) as an override.
+- It is deliberately "same `kvota=` → pair" — harmless as **sugar**: whoever needs to share an anchor
+  among dimensions uses explicit `@dim`.
+
+### Drawing + selection (core of B — why it is easy)
+- Dimension = **2D overlay** in the drawing dock: world points projected into the current ortho view,
+  arrows + text in Qt. **Nothing is written to geometry.**
+- **Selecting existing `dimref`s in 2D is easy:** world positions are known (collector) → forward
+  projection to 2D → draw a **clickable named dot** → clicking two dots builds the dimension (writes
+  `@dim`). Only a forward projection of **known** points, no geometry re-detection. Alternative: pick
+  names from a list.
+- Details (not blockers): overlapping projections (two dimrefs at the same 2D spot → use another
+  projection / list), dot labels for unambiguity.
+
+### Limits of automation
+- Object moved/rotated → the point follows for free. ✅
+- Object **size** changed (point on a moving wall) → works only if the point is expressed with the
+  **same variable** as the size (`translate([w,0,0]) dimref("A")`). **Automatic re-detection of a
+  geometric feature after an arbitrary edit is NOT possible in general** — we track through
+  transformations and variables, not geometry re-detection.
+
+### Steps (A/B)
+- **A:** "Drawing" dock with orthographic views (front/side/top, reusing Phase 1 ortho cameras). View
+  only.
+- **B:** `dimref` node + `collectDimrefs`; reading `// @dim` (+ `kvota=` sugar); length recomputed
+  from world positions; **2D dimension overlay**; **dimref selection in 2D** → write/edit `@dim`;
+  form/click dimension editor in the dock.
+- **"C" (interactively creating new `dimref`s by clicking a bare surface) — CANCELED** (author's
+  decision). The user writes anchors by hand in the 3D code; clicking only builds dimensions from
+  existing dimrefs (part of B).
+
+### Tests (part of the phase)
+- **Unit (Catch2)** — dimension length from world positions; `collectDimrefs` (shares code with
+  cameras); parsing `// @dim` and `kvota=` desugaring.
+- **Regression `dump`/`echo`** — `dimref` is an empty node, does not break the CSG tree (pattern:
+  `dump/echo-camera-node`).
+- **GUI test** (`src/guitests/`, `TestMainWindow` style) — round trip: select two dimrefs → insert
+  `@dim` → edit offset/projection → check the editor text.
+
+### Phase 2E — dock configuration + dimension editing (🔶 in progress)
+Author's requests, grouped by difficulty.
+
+**Quick (per-dimension attributes + dock toggles):**
+- **2E-1 ✅** (`dcb1144bb`) **label template + precision + arrows** — `label="… %f …"` (substitutes
+  the length, `prec=N` precision), `arrows=in|out`. Quoted label. Verified ("width 40.0 mm").
+- **2E-3 ✅** (`37740ed4e`) **label offset** — `laboff=du,dv`, drag the label → write back. Verified.
+- **2E-2 ✅** (`b620023ac`) **hide reference dots** — "Reference points" checkbox hides dimref
+  dots+names (dimension labels stay). Verified.
+- **2E-4 ✅** (`cb7d36fc9`) dropdown for coincident points — click a spot with several dimrefs → menu
+  (A/H1). Verified.
+- Note: attributes can always be edited directly in the `@dim` line too.
+- **2E-5 🔶 dimension editing UI** — **double-click a dimension or its label** in a projection →
+  small dialog: label template (`%f`), precision, arrows in/out, projection. Writes the same `@dim`
+  tokens; manual editing in code stays possible.
+
+**Medium (dock modes):**
+- **✅ Color vs. line (black & white) mode** (`fcb9db24b`) — checkbox "Line drawing (b&w)": `color()`
+  colors suppressed (white faces through a technical color scheme) + visible edges.
+  `render_ortho_view` is now self-contained. Note: fixed a dangling pointer (GLView keeps the color
+  scheme by pointer → the scheme must be static) + edge shader initialization offscreen.
+
+**✅ Export to scale (SVG + PDF)** (`286bc3e67`):
+- The dock preview stays responsive; scale is an export property. Spinbox "Scale 1:N" + button
+  "Export SVG/PDF…".
+- Output is vector **SVG and PDF**, units **mm**, no paper limit. Geometry to scale (model-mm :
+  drawing-mm), **labels/arrows in fixed pt size** (true vector `<text>`, readable at any scale). The
+  model as an embedded raster at the correct mm size, overlay (lines/arrows/text) as vector via
+  QPainter on `QSvgGenerator`/`QPdfWriter`. Verified: SVG 504×1513 mm + PDF %PDF-1.4.
+
+---
+
+## Phase 4 — follow-ups (✅ DONE)
+
+Implemented on branch `cam_and_drawings` (commits `Phase 4A/4B/4C/4D`):
+- **4A** — CLI `--export-cameras <prefix>`: headless batch render of all `camera()` into
+  `<prefix>_<name>.png` (reuses `render_camera_preview`, keeps `color()` colors). Separate path in
+  `openscad.cc`, without `-o`.
+- **4B** — dimensions: `measure=direct|planar|h|v` (4 modes relative to the projection, `h`/`v`
+  axis-aligned); index-qualified duplicate anchors `A#i` + warning + self-correcting re-click; **⌀/R**
+  (`dimref(d=/r=)` + `@dim … kind=diameter|radius angle=`); **angle** (`@dim angle V A B`, exact 3D);
+  **chain/running** dimension series.
+- **4C** — vector drawing: `FeatureEdges` (silhouette = per-edge front/back-facing, crease by
+  dihedral, boundary; vertex welding), **hidden-line via CPU depth buffer**, output **SVG and DXF**
+  (dock button "Line drawing (vector)…"). Facets of smooth surfaces disappear; occlusion is handled
+  by the z-buffer.
+- **4D** — dock UX: per-view **zoom (wheel) + pan (drag)** via `userZoom/userPan`; **right-click =
+  jump to source** (dimension → `@dim` line, dimref anchor → `dimref()` line), left stays for
+  creating/dragging dimensions.
+
+Detailed design below.
 
 ### 4A — CLI `--export-cameras <prefix>`
-Headless dávkový render snímků ze všech `camera()` v modelu (autorův reálný
-workflow + odemkne render regresní test). Engine hotový (`render_camera_preview`);
-doplnit option do `CommandLine` a do `do_export`/cmdline cesty v `openscad.cc`
-(pozn.: `CommandLine` má `const&` členy, init na ~2 místech). Výstup PNG
-`<prefix>_<name>.png` per kamera. Otestovat cmdline testem.
+Headless batch render of all `camera()` in the model (the author's real workflow + unlocks a render
+regression test). Engine is ready (`render_camera_preview`); add the option to `CommandLine` and to
+the `do_export`/cmdline paths in `openscad.cc` (note: `CommandLine` has `const&` members, initialized
+in ~2 places). Output PNG `<prefix>_<name>.png` per camera. Test with a cmdline test.
 
-### 4B — další typy kót
-- **Poloměr / průměr** — hodnotu NELZE brát z geometrie (válec = N-úhelník dle
-  `$fn`, kružnice ve finální meshi není). Proto **hodnota ze zdroje**:
-  **parametr na `dimref`** — `dimref("A", d=5)` / `r=2.5` (klidně z proměnné,
-  OpenSCAD vyhodnotí). Střed = world-pozice dimref. Display (směr/otočení,
-  projekce, offset, popisek) na `@dim` řádku: `// @dim A kind=diameter proj=top
-  angle=45`. Label „⌀5"/„R2.5". (Ne nový uzel — parametr na dimref = 1 collector.)
-- **Úhel** — nepotřebuje uloženou hodnotu: počítá se ze **tří přesných dimref**
-  (vrchol + 2 konce), `// @dim angle V A B` = úhel ve V mezi VA a VB. Exaktní.
-- **Postupná / řetězená kóta** — layout nad víc délkovými kótami: řetězené
-  (konec-na-konec na jedné čáře) nebo od společné základny (running). Zobrazovací
-  režim nad uspořádaným seznamem dimref v jednom směru.
+### 4B — more dimension types
+- **Radius / diameter** — the value CANNOT come from geometry (a cylinder is an N-gon by `$fn`; there
+  is no circle in the final mesh). So the **value comes from the source**: a **parameter on
+  `dimref`** — `dimref("A", d=5)` / `r=2.5` (may be a variable, OpenSCAD evaluates it). Center =
+  world position of the dimref. Display (direction/rotation, projection, offset, label) on the `@dim`
+  line: `// @dim A kind=diameter proj=top angle=45`. Label "⌀5"/"R2.5". (Not a new node — a parameter
+  on dimref = 1 collector.)
+- **Angle** — needs no stored value: computed from **three exact dimrefs** (vertex + 2 ends),
+  `// @dim angle V A B` = angle at V between VA and VB. Exact.
+- **Running / chain dimension** — layout over several length dimensions: chained (end to end on one
+  line) or from a common baseline (running). A display mode over an ordered dimref list in one
+  direction.
 
-**Robustnost — duplicitní jména dimref (cyklus + modul):**
-- `dimref` ve **for-cyklu** (typicky v hloubi modulu, který se cyklí nahoře) →
-  víc uzlů se **stejným jménem** na různých pozicích. `byName[jméno]=pos` se
-  přepíše → `@dim A B` tiše vezme **poslední**, klik spojí špatnou instanci.
-  `str("A", i)` NEfunguje, když dimref **nevidí** proměnnou cyklu (je v modulu).
-- **Identita vs. reference:** každá instance MÁ jednoznačnou identitu (`idx`,
-  world-pozice); kolize je jen v ploché textové referenci `@dim A B`.
-- **Dvě komplementární stability** (dokonale stabilní ref NEEXISTUJE — instance
-  looped dimref jsou efemérní):
-  - **index** (pořadí ve stromě): odolný vůči **geometrii** (translate/rotate/
-    scale nemění pořadí), rozbije ho **strukturální** změna (rozsah cyklu).
-  - **pozice** (global): odolná vůči **struktuře**, rozbije ji **geometrie**.
-  - Geometrické úpravy jsou mnohem častější → **volíme INDEX**.
-- **Řešení (rozhodnuto): reference = index mezi stejnojmennými** ve stromovém
-  DFS pořadí: `// @dim A#2 B#0`. Kóta se tvoří **klikem** na konkrétní puntík
-  (známe přesnou instanci → zapíšeme její index). **Sebeopravné:** když se cyklus
-  změní a kóta skočí jinam, uživatel **klikne znovu** → přepíše se index
-  („upravím kvoty" = re-klik). Pořadí deterministické z `collectDimrefs`.
-- Alternativy pro speciální případy: **id-parametr** modulu
-  (`widget(id=i){ dimref(str("A",id)); }`) když modul píšeš = nejstabilnější;
-  **radiální/průměrová** kóta v cyklu žádné jméno nepotřebuje — dimref se
-  **auto-vykreslí na každé instanci** (řada děr → okótuj každou).
-- **Tooling:** `collectDimrefs` **hlásí varování** při duplicitním jménu na víc
-  pozicích (viditelné upozornění místo tichého chybného chování).
+**Robustness — duplicate dimref names (loop + module):**
+- A `dimref` in a **for loop** (typically deep in a module looped at the top) → several nodes with the
+  **same name** at different positions. `byName[name]=pos` is overwritten → `@dim A B` silently takes
+  the **last** one, a click connects the wrong instance. `str("A", i)` does NOT work when the dimref
+  **cannot see** the loop variable (it is inside a module).
+- **Identity vs. reference:** each instance HAS a unique identity (`idx`, world position); the
+  collision is only in the flat textual reference `@dim A B`.
+- **Two complementary stabilities** (a perfectly stable ref DOES NOT EXIST — instances of a looped
+  dimref are ephemeral):
+  - **index** (order in the tree): resistant to **geometry** (translate/rotate/scale keep the order),
+    broken by a **structural** change (loop range).
+  - **position** (global): resistant to **structure**, broken by **geometry**.
+  - Geometric edits are much more common → **we choose INDEX**.
+- **Solution (decided): reference = index among same-named anchors** in tree DFS order:
+  `// @dim A#2 B#0`. A dimension is created by **clicking** a specific dot (we know the exact instance
+  → write its index). **Self-correcting:** if the loop changes and the dimension jumps elsewhere, the
+  user **clicks again** → the index is rewritten. Order is deterministic from `collectDimrefs`.
+- Alternatives for special cases: an **id parameter** on the module
+  (`widget(id=i){ dimref(str("A",id)); }`) when you write the module = most stable; a
+  **radial/diameter** dimension in a loop needs no name — the dimref is **drawn automatically on
+  every instance** (a row of holes → dimension each).
+- **Tooling:** `collectDimrefs` **warns** about a duplicate name at several positions (a visible
+  notice instead of silently wrong behavior).
 
-**Sémantika měření — 4 režimy (relativně k projekci):**
-Autor to trefil líp než světové osy: měření je vztažené k **projekční rovině**.
-`@dim` dostane `measure=`:
-  - `measure=direct` (default) — **pravá 3D vzdálenost** `|b-a|`, nezávislá na
-    pohledu, čára mezi body (aligned). *(dnešní chování)*
-  - `measure=planar` — **vzdálenost v projekční rovině** `|proj(b)-proj(a)|`
-    (ignoruje hloubku daného pohledu).
-  - `measure=h` — **horizontální** složka v pohledu (vodorovná kóta).
-  - `measure=v` — **vertikální** složka v pohledu (svislá kóta).
-- **2/3/4 jsou vázané na `proj=`** (h/v mapují na světové osy dle pohledu: nárys
-  h=X v=Z, půdorys h=X v=Y, bokorys h=Y v=Z). Platí `h² + v² = planar²`.
-- Řeší „vzdálenost dvou ploch" (dva body na protilehlých stěnách kvádru, mezi
-  nimi hrana není): zvol pohled + `h`/`v` kolmé ke stěnám → odstup stěn (ne šikmá
-  3D vzdálenost). `h`/`v`/`planar` se kreslí **osově zarovnané** s vynášecími
-  čárami z bodů na kótovací čáru, jak je ve výkresech zvykem.
+**Measuring semantics — 4 modes (relative to the projection):**
+The author's idea beats world axes: measuring is relative to the **projection plane**. `@dim` gets
+`measure=`:
+  - `measure=direct` (default) — **true 3D distance** `|b-a|`, view-independent, line between the
+    points (aligned). *(previous behavior)*
+  - `measure=planar` — **distance in the projection plane** `|proj(b)-proj(a)|` (ignores the depth of
+    that view).
+  - `measure=h` — **horizontal** component in the view (horizontal dimension).
+  - `measure=v` — **vertical** component in the view (vertical dimension).
+- **2/3/4 are tied to `proj=`** (h/v map to world axes by view: front h=X v=Z, top h=X v=Y, side h=Y
+  v=Z). `h² + v² = planar²` holds.
+- Solves "distance between two faces" (two points on opposite walls of a block with no edge between
+  them): choose the view + `h`/`v` perpendicular to the walls → wall spacing (not a skewed 3D
+  distance). `h`/`v`/`planar` are drawn **axis-aligned** with extension lines from the points to the
+  dimension line, as is customary in drawings.
 
-### 4C — vektorové projekce (technický výkres)
-Finální geometrie jsou polygony → projekce hran do 2D je **přesný vektor**.
-Cíl = čistý, kompaktní vektorový výkres (ne obří SVG). **Nekreslit plochy**
-(painter's algorithm = tisíce polygonů, artefakty), kreslit jen správné **hrany**:
+### 4C — vector projections (technical drawing)
+Final geometry is polygons → projecting edges to 2D gives an **exact vector**. Goal = a clean, compact
+vector drawing (not a huge SVG). **Do not draw faces** (painter's algorithm = thousands of polygons,
+artifacts), draw only the right **edges**.
 
-**Výběr hran (per pohled):**
-- **Silueta = per-hrana front/back-facing test** (NE `projection()` obrys!):
-  hrana sdílená dvěma fasetami je silueta, když jedna faseta míří ke kameře a
-  druhá od ní (`sign(nA·view) ≠ sign(nB·view)`). Zachytí i **vnitřní pohledově
-  závislé kontury** — např. oblý obrys válce stojícího před kvádrem (kvádr sahá
-  za něj, takže to není vnější obrys, ale hrana se má nakreslit). **Toto je
-  hlavní zdroj siluet**; počítá se pro každý ze tří pohledů zvlášť.
-- **Crease/feature hrany** = ostrý dihedrální zlom mezi sousedními plochami
-  (úhel > prahu). Pohledově nezávislé. Tessellační fasety hladkých ploch (bok
-  válce) NEjsou crease → **automaticky zmizí** (proto čistý výkres). Horní/dolní
-  kružnice válce (bok↔víko) crease jsou → nakreslí se.
-- `projection()` jen jako **bonus** na vnější obrys celé scény, ne hlavní zdroj.
+**Edge selection (per view):**
+- **Silhouette = per-edge front/back-facing test** (NOT the `projection()` outline!): an edge shared
+  by two facets is a silhouette when one facet faces the camera and the other faces away
+  (`sign(nA·view) ≠ sign(nB·view)`). Also catches **inner view-dependent contours** — e.g. the round
+  outline of a cylinder in front of a block (the block extends behind it, so it is not the outer
+  outline, but the edge should be drawn). **This is the main silhouette source**; computed separately
+  for each view.
+- **Crease/feature edges** = sharp dihedral break between adjacent faces (angle > threshold).
+  View-independent. Tessellation facets of smooth surfaces (cylinder side) are NOT creases → **they
+  disappear automatically** (hence a clean drawing). The top/bottom circles of a cylinder (side↔cap)
+  are creases → drawn.
+- `projection()` only as a **bonus** for the outer outline of the whole scene, not the main source.
 
-**Viditelnost (hidden-line) přes GPU depth buffer (místo analytického HLR):**
-1. Offscreen render modelu **jen do depth bufferu** (rychlé, skoro to umíme).
-2. Pro každou vybranou hranu jdi po její 2D projekci a **sampluj depth**: kde je
-   hrana nejblíž (hloubka ≈ buffer) → **viditelný úsek** → vektorová čára; za
-   plochou → zahoď. Okluzi řeší GPU.
+**Visibility (hidden-line) via GPU depth buffer (instead of analytic HLR):**
+1. Offscreen render of the model **into the depth buffer only** (fast, almost supported already).
+2. For each selected edge walk its 2D projection and **sample depth**: where the edge is nearest
+   (depth ≈ buffer) → **visible segment** → vector line; behind a face → drop. The GPU solves
+   occlusion.
 
-**Výstup:** kompaktní SVG/DXF — jen viditelné feature+silhouette hrany.
+**Output:** compact SVG/DXF — only visible feature+silhouette edges.
 
-**Oblouky NEŘEŠÍME** — OpenSCAD jede přes úsečky, výkres taky (schodovitá silueta
-válce je při rozumném `$fn` OK). Jediná výjimka, kde hodnota jde ze zdroje, je
-**poloměrová/průměrová kóta** (4B, `dimref(d=/r=)`).
+**Arcs are NOT handled** — OpenSCAD works with line segments, so does the drawing (a stepped cylinder
+silhouette is OK with a reasonable `$fn`). The only exception where the value comes from the source is
+the **radius/diameter dimension** (4B, `dimref(d=/r=)`).
 
-### 4D — UX doku Výkres
-- **Zoom + pan v pohledech** — kolečko = zoom, tažení = pan v každém ortho
-  pohledu (monitor není nekonečný). Přidat uživatelskou zoom/pan transformaci do
-  `mapToWidget` (fitScale/fitOffset) → overlay, kóty, tažení i klikání se posunou
-  konzistentně. Volitelně „maximalizovat jeden pohled".
-- **Klik → skok do zdrojáku** (jako 3D pravý klik: idx→`getNodeByID`→
-  `modinst->location()`→řádek). Konvence: **pravý klik = skok**, levý = tvorba
-  kóty (aby se nepraly). Dvě úrovně:
-  - Pravý klik na **dimref** → jeho řádek (triviální, máme lokaci uzlu). *(hned)*
-  - Pravý klik na **geometrii** → řádek objektu pod kurzorem. Vyžaduje offscreen
-    **idx-buffer** (druhý pass jako `MouseSelector`) + sampling. *(víc práce)*
+### 4D — Drawing dock UX
+- **Zoom + pan in views** — wheel = zoom, drag = pan in each ortho view (monitors are not infinite).
+  Add a user zoom/pan transform to `mapToWidget` (fitScale/fitOffset) → overlay, dimensions, dragging
+  and clicking shift consistently. Optionally "maximize one view".
+- **Click → jump to source** (like the 3D right click: idx→`getNodeByID`→`modinst->location()`→line).
+  Convention: **right click = jump**, left = create a dimension (so they do not clash). Two levels:
+  - Right click on a **dimref** → its line (trivial, the node location is known). *(now)*
+  - Right click on **geometry** → line of the object under the cursor. Needs an offscreen **idx
+    buffer** (second pass like `MouseSelector`) + sampling. *(more work)*
 
 ---
 
-## Fáze 3 — OBJ export s barvami (`.mtl`)  🔶 naplánováno
+## Phase 3 — OBJ export with colors (`.mtl`)  ✅ DONE (see Implementation status)
 
-### Motivace
-Při vývoji chybí spolehlivý **barevný export do Blenderu**. STL barvy ztrácí,
-Blender je z STL nepřečte. Zjištěno (viz níže „Jak jsou barvy uložené"):
-- **3MF už barvy exportuje** (per-trojúhelník, `basematerials`/color group) a
-  **Blender ≥ 4.1 ho importuje nativně** → to je hotová, doporučená cesta.
-- **OBJ** má data, ale `export_obj.cc` je **zahazuje** — nepíše `.mtl`. Blender
-  přitom OBJ+MTL nativně čte. Proto: dopsat `.mtl` do OBJ exportu jako robustní
-  textovou alternativu (1 Blender materiál na 1 OpenSCAD barvu).
+### Motivation
+A reliable **color export to Blender** is missing. STL loses colors. Findings (see "How colors are
+stored"):
+- **3MF already exports colors** (per triangle, `basematerials`/color group) and **Blender ≥ 4.1
+  imports it natively** → the ready, recommended path.
+- **OBJ** has the data, but `export_obj.cc` **throws it away** — writes no `.mtl`, although Blender
+  reads OBJ+MTL natively. So: add `.mtl` to OBJ export as a robust text alternative (1 Blender
+  material per OpenSCAD color).
 
-### Jak jsou barvy uložené (podklad)
-- Barva je **per-region** — `color()` obarví celý podstrom
-  (`GeometryEvaluator.cc:488` `setColor`); Manifold ji trackuje per source-object
-  přes „original ID" (`ManifoldGeometry.h:81`), CSG operace ji přenášejí.
-- Při exportu se zploští na **per-face**: `PolySet` má paletu `colors` +
-  `color_indices` (jeden index na face) — `PolySet.h:26-27`.
-- **Žádné per-vertex barvy, žádné UV, žádná textura** — model = sada plochých
-  barevných oblastí. → **Textura je špatný nástroj** (vyžadovala by UV unwrap a
-  rastrovala by ostré hranice); správná reprezentace = per-face / materiál.
+### How colors are stored (background)
+- Color is **per region** — `color()` colors the whole subtree (`GeometryEvaluator.cc:495`
+  `setColor`); Manifold tracks it per source object through the "original ID"
+  (`ManifoldGeometry.h:81`), CSG operations carry it.
+- Export flattens it to **per face**: `PolySet` has a `colors` palette + `color_indices` (one index
+  per face) — `PolySet.h:27-28`.
+- **No per-vertex colors, no UV, no texture** — a model = a set of flat color regions. → **A texture
+  is the wrong tool** (needs UV unwrap, would rasterize sharp borders); the right representation =
+  per face / material.
 
-### Rozhodnutí
-- Cíl = **rozšířit stávající `src/io/export_obj.cc`** o generování `.mtl`
-  (žádný nový formát, žádný zásah do geometrie).
-- 1 `newmtl` na 1 barvu palety; facy seskupené podle `color_index` s `usemtl`.
+### Decisions
+- Goal = **extend the existing `src/io/export_obj.cc`** to generate `.mtl` (no new format, no geometry
+  changes).
+- 1 `newmtl` per palette color; faces grouped by `color_index` with `usemtl`.
 
-### Kroky implementace
-1. **`.mtl` obsah:** z `PolySet` paletu `colors` → `newmtl color_N` s `Kd r g b`;
-   u průhledných z alfy `d`/`Tr`. Facy s `color_index == -1` → default materiál.
-2. **`.obj` napojení:** na začátek `mtllib <basename>.mtl`; facy **seřadit /
-   seskupit podle `color_index`**, před každou skupinu vypsat `usemtl color_N`.
-3. **Kam `.mtl`:** vedle `.obj` (název odvodit z výstupní cesty). Ošetřit zápis
-   na **stdout** (bez cesty) — buď `.mtl` vynechat + varovat, nebo dohodnutý
-   název; doladit při implementaci.
-4. **Zpětná kompatibilita:** bezbarvý model musí dát **bitově stejný `.obj`**
-   jako dnes (žádné `mtllib`/`usemtl`, pokud `color_indices` prázdné) — jinak
-   zčervenají stávající golden soubory.
+### Implementation steps
+1. **`.mtl` content:** from the `PolySet` `colors` palette → `newmtl color_N` with `Kd r g b`; for
+   transparent ones `d`/`Tr` from alpha. Faces with `color_index == -1` → default material.
+2. **`.obj` hookup:** `mtllib <basename>.mtl` at the start; **sort / group faces by `color_index`**,
+   print `usemtl color_N` before each group.
+3. **Where `.mtl` goes:** next to the `.obj` (name from the output path). Handle writing to **stdout**
+   (no path) — either omit `.mtl` + warn, or an agreed name; settle during implementation.
+4. **Backward compatibility:** a colorless model must give a **bit-identical `.obj`** (no
+   `mtllib`/`usemtl` if `color_indices` is empty) — otherwise existing golden files break.
 
-### Testy (součást fáze)
-- **Regresní `export-obj`** (stávající) — bezbarvý model beze změny (viz krok 4).
-- **Nový regresní** — `.scad` s `color()` → ověřit vygenerovaný `.obj`
-  (`mtllib`/`usemtl`) i `.mtl` (`newmtl`/`Kd`). Zlaté soubory
-  `TEST_GENERATE=1` → ručně ověřit → zelené.
-- Unit není nutný (čistě serializace).
+### Tests (part of the phase)
+- **Regression `export-obj`** (existing) — colorless model unchanged (step 4).
+- **New regression** — `.scad` with `color()` → check the generated `.obj` (`mtllib`/`usemtl`) and
+  `.mtl` (`newmtl`/`Kd`). Golden files `TEST_GENERATE=1` → verify by hand → green.
+- No unit test needed (pure serialization).
 
-### Rizika
-- Minimální — nový výstup, geometrie netknutá. Hlavní pozor: (4) bit-stabilita
-  bezbarvého OBJ a (3) chování při stdout.
+### Risks
+- Minimal — new output, geometry untouched. Watch (4) bit stability of colorless OBJ and (3) stdout
+  behavior.
 
 ---
 
-## Stav rozhodnutí
-| Téma | Rozhodnutí |
+## Decision status
+| Topic | Decision |
 |---|---|
-| Větev | `master` |
-| Pořadí | kamery → výkresy |
-| Kompatibilita stable | varování stačí |
-| Definice kamery | builtin `camera()` |
-| Objektiv | ohnisko + senzor |
-| Obnova snímků | auto po F5, jen když je dok vidět |
-| Marker kamery v 3D | ano, drátěný frustum |
-| Ukotvení kvót | pojmenované `dimref` + kvóta odkazuje na dva; `// @dim A B …` |
-| Zápis kvót bez klikání | `kvota=` cukr (auto-pár) + výběr dimref v 2D náhledu |
-| Rozsah Fáze 2 | A + B + cukr; jen délková kvóta; C (klikání kotev) a průměr = později |
-| Projekce kvóty | pole kvóty (`proj=…`), typicky jen jedna projekce |
-| Barevný export | 3MF (hotová cesta, Blender ≥ 4.1 nativně) + dopsat OBJ `.mtl` |
+| Branch | `master` |
+| Order | cameras → drawings |
+| Stable compatibility | a warning is enough |
+| Camera definition | builtin `camera()` |
+| Lens | focal length + sensor |
+| Snapshot refresh | automatic after F5, only when the dock is visible |
+| Camera marker in 3D | yes, wireframe frustum |
+| Dimension anchoring | named `dimref` + dimension references two; `// @dim A B …` |
+| Writing dimensions without clicking | `kvota=` sugar (auto pair) + dimref selection in the 2D preview |
+| Phase 2 scope | A + B + sugar; length dimension only; C (clicking anchors) and diameter = later |
+| Dimension projection | field of the dimension (`proj=…`), typically one projection |
+| Color export | 3MF (ready, Blender ≥ 4.1 natively) + add OBJ `.mtl` |
 
 ---
 
-## Fáze 5 — Drawings jako vektorový WYSIWYG editor (redesign) + bugfixy
+## Phase 5 — Drawings as a vector WYSIWYG editor (redesign) + bugfixes
 
-**Rozhodnutí (2026-07-04):** Barvy jsou ve výkresech k ničemu (navíc rastru
-chybí hrany, nevypadá dobře). **Barevný raster zůstává jen pro kamery** (ten je
-prakticky hotový). **Drawings dělají výhradně čárový (vektorový) model** a dok
-se stává **editorem exportu** (WYSIWYG): co vidím, to se vyexportuje.
+**Decision (2026-07-04):** Colors are useless in drawings (and the raster lacks edges and looks bad).
+**The color raster stays for cameras only** (practically finished). **Drawings use exclusively the
+line (vector) model** and the dock becomes an **export editor** (WYSIWYG): what I see is what gets
+exported.
 
-### Model chování (dle uživatele)
-- **Scale je nastaven a je vidět** — geometrie v model-mm, ale text a tloušťky
-  čar jsou **absolutní mm**, takže jejich velikost *vůči geometrii* odpovídá
-  měřítku (1:2 → text relativně 2× větší). Zvětšení/zmenšení scale mění jen
-  relativní velikost textu/čar a fyzický rozměr exportu.
-- **Offsety kvót/labelů v mm** platí pro tento „výkres v měřítku".
-- **Zoom/pan** je jen navigace nad tím (nemění export). Texty se se zoomem
-  vizuálně zvětšují/zmenšují (kreslí se v mm-prostoru).
-- Dok **prakticky slouží jako editor exportu** — polohování kvót a labelů.
-  (Uživatel si zatím není jistý, co je „správně" → potřebuje to vidět.)
+### Behavior model (per the user)
+- **Scale is set and visible** — geometry in model-mm, but text and line widths are **absolute mm**,
+  so their size *relative to the geometry* matches the scale (1:2 → text relatively 2× larger).
+  Changing scale only changes the relative size of text/lines and the physical export size.
+- **Dimension/label offsets in mm** apply to this "drawing at scale".
+- **Zoom/pan** is only navigation on top (does not change the export). Text visually grows/shrinks with
+  zoom (drawn in mm space).
+- The dock **practically serves as an export editor** — positioning dimensions and labels. (The user is
+  not yet sure what is "right" → needs to see it.)
 
-### Důsledek: body 1 a 2 splynou
-- **Pixelace (bod 1) zmizí sama** — vektor se neškáluje z rastru 600×600, žádný
-  tichý hi-res re-render není potřeba.
-- **WYSIWYG (bod 2)** — dok kreslí přesně to, co export; kvóty + scale jsou
-  součástí jednoho vektorového listu.
+### Consequence: points 1 and 2 merge
+- **Pixelation (point 1) disappears by itself** — a vector is not scaled from a 600×600 raster, no
+  silent hi-res re-render needed.
+- **WYSIWYG (point 2)** — the dock draws exactly what the export does; dimensions + scale are part of
+  one vector sheet.
 
-### Architektura
-1. **Sdílený projektor** (`export_line_drawing.cc`): vytáhnout per-view 2D
-   projekci (FeatureEdges + DepthBuffer HLR + projekce do os pohledu) do
-   znovupoužitelného API, které konzumuje **dok i souborový export** (jeden
-   zdroj pravdy → WYSIWYG). Kvóty (svět 3D z `resolveDrawing`) promítat do téže
-   2D roviny jako hrany.
-2. **`OrthoViewWidget`** (evoluce, ne přepis): místo `drawImage` kreslit
-   **úsečky hran** v model-mm; overlay kvót/kotev už v tomto prostoru pracuje.
-   Pera/fonty/šipky zadané v mm (÷ scale) a mapované transformací → škálují se
-   zoomem. Odpadá `QImage`/`pxPerMm` jako rastr; zůstává fit + zoom + pan.
-3. **`MainWindow::refreshDrawingViews`**: místo `render_ortho_view` (raster)
-   vyhodnotit **mesh** (znovupoužít F6 geometrii, jinak `GeometryEvaluator`),
-   spočítat 2D hrany per view + promítnout kvóty, předat vektorová data do doku.
-   Pozor na cenu mesh evaluace (F6) — dělat jen když je dok vidět.
-4. **Export** (SVG/PDF/DXF): ze stejného 2D listu → garantované WYSIWYG;
-   respektovat **scale** (geometrie × scale, text/čáry absolutní mm).
-5. **Úklid UI**: z drawings pryč přepínač barevný/čárový (vždy čárový);
-   barevný raster jen v cestě kamer.
+### Architecture
+1. **Shared projector** (`export_line_drawing.cc`): extract the per-view 2D projection (FeatureEdges +
+   DepthBuffer HLR + projection to view axes) into a reusable API consumed by **both the dock and file
+   export** (one source of truth → WYSIWYG). Project dimensions (3D world from `resolveDrawing`) into
+   the same 2D plane as the edges.
+2. **`OrthoViewWidget`** (evolution, not rewrite): instead of `drawImage` draw **edge segments** in
+   model-mm; the dimension/anchor overlay already works in that space. Pens/fonts/arrows in mm (÷
+   scale) mapped by the transform → they scale with zoom. `QImage`/`pxPerMm` as raster goes away; fit +
+   zoom + pan stay.
+3. **`MainWindow::refreshDrawingViews`**: instead of `render_ortho_view` (raster) evaluate the **mesh**
+   (reuse F6 geometry, else `GeometryEvaluator`), compute 2D edges per view + project dimensions, pass
+   vector data to the dock. Mind the mesh evaluation cost (F6) — only when the dock is visible.
+4. **Export** (SVG/PDF/DXF): from the same 2D sheet → guaranteed WYSIWYG; honor **scale** (geometry ×
+   scale, text/lines absolute mm).
+5. **UI cleanup**: remove the color/line toggle from drawings (always line); color raster only in the
+   camera path.
 
-### Bugfixy v této fázi (samostatné, bezpečné)
-- **Bod 5 — auto-refresh po nové kvótě**: po vložení `// @dim` hned
-  `refreshDrawingViews()` (kvóta je komentář, geometrie se nemění). **Hotovo.**
-- **Bod 3 — chybějící hrany siluety**: `FeatureEdges::select` dostal
-  grazing-toleranci (facety skoro tečné k pohledu / soused rovnoběžný s projekcí
-  drží konturu bez děr). **Hotovo** (ověřeno simulací, netříští edge-count).
-- **Bod 4 — pravý klik → skok do zdroje**: reprodukovat v běžící appce a
-  opravit (drátování vypadá správně, příčina se najde za běhu).
+### Bugfixes in this phase (separate, safe)
+- **Point 5 — auto-refresh after a new dimension**: call `refreshDrawingViews()` right after inserting
+  `// @dim` (a dimension is a comment, geometry does not change). **Done.**
+- **Point 3 — missing silhouette edges**: `FeatureEdges::select` got a grazing tolerance (facets nearly
+  tangent to the view / a neighbor parallel to the projection keep the contour without gaps).
+  **Done** (verified by simulation, does not inflate the edge count).
+- **Point 4 — right click → jump to source**: reproduce in the running app and fix (the wiring looks
+  right, find the cause at runtime).
 
-### Refactor (hotový, neutrální)
-- `resolveDrawing()` — řešení kotev/kvót do světa vytaženo mimo render loop
-  (sdílí dok overlay i vektorový export).
+### Refactor (done, neutral)
+- `resolveDrawing()` — resolving anchors/dimensions into the world extracted from the render loop
+  (shared by the dock overlay and vector export).
 
 ---
 
-## Fáze 6 — Standardní pohledy, normovaný layout (ISO-E) a řezy
+## Phase 6 — Standard views, standardized layout (ISO-E) and sections
 
-Rozšíření výkresů z pevných 3 pohledů na plnohodnotný technický list: až 6
-zapínatelných standardních pohledů rozmístěných podle promítací metody, plus
-**řezy (sections)** definované markerem v kódu.
+Extends drawings from 3 fixed views to a full technical sheet: up to 6 toggleable standard views placed
+by projection method, plus **sections** defined by a marker in the code.
 
-### Rozhodnutí (2026-07-05)
-- **Směr projekce se NErozvolňuje** — pro jiný úhel si uživatel model otočí.
-  Ortografie (oko v nekonečnu) → „oko uvnitř tělesa" nenastává.
-- **Promítání ISO-E** (1. kvadrant / evropská metoda) jako default; přepínač
-  E/A v doku.
-- **Výkres zůstává čárový** (ČSN EN ISO 128: barva nemá normovaný význam).
-  Obarvení/šedá jen jako nenormativní pomůcka na obrazovce, ne v defaultním
-  exportu → problém „výplně" tímto uzavřen (nepřidávat do exportu).
-- **Řezná rovina markeru:** díváš se ve směru lokální **+Z** (šipky = +Z),
-  zachová se půlka „za" rovinou; parametr `flip` překlopí.
-- **Export:** default **jeden složený list**; checkbox „samostatné soubory"
-  vysype každý pohled/řez do vlastního souboru. Stejná primitiva.
+### Decisions (2026-07-05)
+- **Projection direction is NOT freed** — for another angle the user rotates the model. Orthographic
+  (eye at infinity) → "eye inside the solid" cannot happen.
+- **ISO-E projection** (first angle / European method) as default; E/A toggle in the dock.
+- **The drawing stays line-only** (ČSN EN ISO 128: color has no standardized meaning). Coloring/gray
+  only as a non-normative on-screen aid, not in the default export → this closes the "fill" problem (do
+  not add to export).
+- **Section plane of the marker:** you look along local **+Z** (arrows = +Z), the half "behind" the
+  plane is kept; parameter `flip` reverses.
+- **Export:** default **one composed sheet**; checkbox "separate files" writes every view/section to its
+  own file. Same primitives.
 
-### A. 6 zapínatelných pohledů + normovaný layout
-- `LineDrawingView`: rozšířit standardní sadu na 6 (Front, Back, Left, Right,
-  Top, Bottom) — pořád přes indexy os + `depthSign` (žádný obecný směr).
-  Back = −Y, Left/Right = ∓X, Bottom = −Z.
-- **Výběr pohledů:** checkboxy v doku (default dle ISO-E: Front + Top + Right).
-- **Layout engine** (sdílený dok + soubor. export): kanonické pozice v mřížce
-  3×3 kolem Frontu podle ISO-E se **zarovnanými osami** (Top přesně pod Front ve
-  stejném X; boky ve stejné výšce jako Front). Řez = dlaždice mimo mřížku.
-  Tímto se sjednotí dnešní dva rozdílné layouty (dok stack vs. knihovní 2×2).
-- **Export:** jeden list vs. samostatné soubory (checkbox); obojí ze stejného
-  seznamu dlaždic.
+### A. 6 toggleable views + standardized layout
+- `LineDrawingView`: extend the standard set to 6 (Front, Back, Left, Right, Top, Bottom) — still via
+  axis indices + `depthSign` (no general direction). Back = −Y, Left/Right = ∓X, Bottom = −Z.
+- **View selection:** checkboxes in the dock (default per ISO-E: Front + Top + Right).
+- **Layout engine** (shared by dock + file export): canonical positions in a 3×3 grid around Front per
+  ISO-E with **aligned axes** (Top exactly below Front at the same X; sides at the same height as
+  Front). A section = a tile outside the grid. This unifies the two different layouts (dock stack vs.
+  library 2×2).
+- **Export:** one sheet vs. separate files (checkbox); both from the same tile list.
 
-### B. Marker řezu v kódu (`section()`)
-- Nový **`SectionNode`** (šablona: `DimrefNode`/`CameraNode`): `VISITABLE`,
-  prázdná geometrie (v `NodeVisitor.h` jako empty group → neviditelný v
-  preview/render/exportu/měření). Builtin `section(name="A", flip=false,
-  hatch=…)` v `Builtins.cc`; `collectSections(root)` prochází strom s akumulací
-  `TransformNode::matrix`.
-- **Rovina z markeru:** počátek = world translace; normála = world rotace ×
-  lokální +Z. Umístění/orientace čistě transformacemi (`translate`/`rotate`),
-  jako u kamer/dimref → přežije editace, skriptovatelné.
+### B. Section marker in code (`section()`)
+- New **`SectionNode`** (template: `DimrefNode`/`CameraNode`): `VISITABLE`, empty geometry (as an empty
+  group in `NodeVisitor.h` → invisible in preview/render/export/measuring). Builtin
+  `section(name="A", flip=false, hatch=…)` in `Builtins.cc`; `collectSections(root)` walks the tree
+  accumulating `TransformNode::matrix`.
+- **Plane from the marker:** origin = world translation; normal = world rotation × local +Z.
+  Placement/orientation purely by transformations (`translate`/`rotate`), as with cameras/dimref →
+  survives editing, scriptable.
 
-### C. Kreslení řezu
-- V `refreshDrawingViews`/exportu pro každý `section`:
-  1. `PolySet → ManifoldUtils::createManifoldFromPolySet → Manifold::TrimByPlane(
-     normal, offset) → PolySet` (uřízne a **zavíčkuje** řeznou plochu; ověřit
-     znaménko strany, aplikovat `flip`).
-  2. **Táž pipeline** `FeatureEdges` + HLR v rámu řezu (right/up z markeru,
-     dir = +Z) → hrany řezového pohledu.
-  3. **Řezné víčko:** plochy s normálou ≈ normála roviny a ležící v rovině →
-     **vyšrafovat 45°** (tenká plná, rozteč default ~3 mm drawing-mm, clip na
-     polygon víčka). (Obrys víčka lze i z `projection(cut=true)` —
-     `manifold->slice()` / `CGALUtils::project`, `GeometryEvaluator.cc:850`.)
-  4. Dlaždice **„Řez A–A"** na listu.
-- **Annotace v ostatních pohledech:** kde je rovina *hranou* (obsahuje směr
-  daného pohledu), nakreslit tlustou čerchovanou čáru přes bbox + **šipky**
-  (směr +Z) + **písmena „A"** na koncích.
+### C. Drawing a section
+- In `refreshDrawingViews`/export, for each `section`:
+  1. `PolySet → ManifoldUtils::createManifoldFromPolySet → Manifold::TrimByPlane(normal, offset) →
+     PolySet` (cuts and **caps** the cut face; verify the side sign, apply `flip`).
+  2. **The same pipeline** `FeatureEdges` + HLR in the section frame (right/up from the marker, dir =
+     +Z) → section view edges.
+  3. **Cut cap:** faces with normal ≈ plane normal lying in the plane → **45° hatching** (thin solid,
+     default spacing ~3 drawing-mm, clipped to the cap polygon). (The cap outline can also come from
+     `projection(cut=true)` — `manifold->slice()` / `CGALUtils::project`,
+     `GeometryEvaluator.cc:955,963`.)
+  4. Tile **"Section A–A"** on the sheet.
+- **Annotation in other views:** where the plane is an *edge* (contains that view's direction), draw a
+  thick dash-dot line across the bbox + **arrows** (direction +Z) + **letters "A"** at the ends.
 
-### D. Polish / testy
-- Parametry: `flip`, rozteč/úhel šraf; **cache řezu** podle (mesh hash, rovina),
-  počítat jen když je dok vidět (boolean navíc je drahý).
-- **Unit testy** (`src/gui/LineDrawing_test.cc` styl): krychle půl na půl →
-  čtvercové vyšrafované víčko + uzavřený obrys; 6 směrů promítají správně;
-  ISO-E pozice dlaždic; `TrimByPlane` sanity (objem/normála víčka).
+### D. Polish / tests
+- Parameters: `flip`, hatch spacing/angle; **section cache** by (mesh hash, plane), compute only when
+  the dock is visible (an extra boolean is expensive).
+- **Unit tests** (`src/gui/LineDrawing_test.cc` style): cube cut in half → square hatched cap + closed
+  outline; 6 directions project correctly; ISO-E tile positions; `TrimByPlane` sanity (cap
+  volume/normal).
 
-### Pořadí (inkrementálně)
-A (pohledy + layout + export) → B (marker) → C (řez + annotace) → D (polish).
-A je samostatně užitečné a nízkorizikové; B–C jsou jádro řezů.
+### Order (incremental)
+A (views + layout + export) → B (marker) → C (section + annotation) → D (polish). A is useful by itself
+and low-risk; B–C are the core of sections.
 
-### Rizika
-- Znaménko/orientace u `TrimByPlane` — ověřit empiricky.
-- Rozpoznání koplanárního víčka (tolerance polohy/normály).
-- Cena booleanu na každý refresh → cache.
-- DXF: šrafy jako `LINE` segmenty (ok), UTF-8 text „⌀/°" (staré čtečky).
+### Risks
+- Sign/orientation of `TrimByPlane` — verify empirically.
+- Recognizing the coplanar cap (position/normal tolerance).
+- Boolean cost on every refresh → cache.
+- DXF: hatching as `LINE` segments (ok), UTF-8 text "⌀/°" (old readers).
 
-### Stav (2026-07-05): HOTOVO A–D
-- **A** — 6 standardních pohledů se znaménkem os (`standardViews()`), dok v ISO-E
-  mřížce se zaškrtávacími pohledy, export ISO-E + „samostatné soubory". ✅
+### Status (2026-07-05): DONE A–D
+- **A** — 6 standard views with axis signs (`standardViews()`), dock in an ISO-E grid with view
+  checkboxes, ISO-E export + "separate files". ✅
 - **B** — `section()` marker (`SectionNode`, empty group), `collectSections()`. ✅
-- **C** — `projectSection()` (TrimByPlane cut + projekce + 45° šrafy), dlaždice
-  „Řez A–A" v doku i exportu, čerchovaná čára řezu se šipkami + písmeny v ostatních
-  pohledech (kde je rovina hranou). Ověřeno v GUI. ✅
-- **D** — unit testy (6 směrů + zrcadlení, section cut/hatch, kept-half sign) +
-  cmdline regrese `dump/echo-section-node`. ✅
-- **Zbývá jako optimalizace:** cache řezu (boolean běží při každém refreshi doku).
+- **C** — `projectSection()` (TrimByPlane cut + projection + 45° hatching), "Section A–A" tile in dock
+  and export, dash-dot cutting line with arrows + letters in the other views (where the plane is an
+  edge). Verified in the GUI. ✅
+- **D** — unit tests (6 directions + mirroring, section cut/hatch, kept-half sign) + cmdline regression
+  `dump/echo-section-node`. ✅
+- **Left as optimization:** section cache (the boolean runs on every dock refresh).
 
-## Fáze 7 — Jeden výkres, jeden zoom (unifikace canvasu doku)  🔶 naplánováno
+## Phase 7 — One drawing, one zoom (unified dock canvas)  ✅ DONE (2026-07-07, status under Phase 8)
 
-**Motivace.** Dok má být WYSIWYG exportu (viz Fáze 5). Dnes ho ale tvoří N
-nezávislých `OrthoViewWidget`, každý s vlastním fit/zoom/pan — a právě ten
-per-dlaždicový zoom WYSIWYG rozbíjí (dok vypadá jinak než export). Přitom
-**složený list už existuje** — jen se používá pouze pro export.
+**Motivation.** The dock should be WYSIWYG of the export (Phase 5). But it consisted of N independent
+`OrthoViewWidget`s, each with its own fit/zoom/pan — and per-tile zoom breaks WYSIWYG (the dock looks
+different from the export). Yet the **composed sheet already exists** — it is just used only for export.
 
-**Klíčové zjištění.** Export (`DrawingViewDock.cc:999`, `1198–1245`) už skládá
-všechny pohledy na jeden list: `Placement{v, ox, oy}` v drawing-mm, jedno sdílené
-`scale`, first-angle rozvržení (sloupce/řádky/okraje/mezery). Interaktivní dok je
-jediné místo, kde se místo toho používá `QGridLayout` z per-view widgetů.
+**Key finding.** Export (`DrawingViewDock.cc:999`, `1198–1245` †) already composes all views on one sheet:
+`Placement{v, ox, oy}` in drawing-mm, one shared `scale`, first-angle layout (columns/rows/margins/gaps).
+The interactive dock is the only place using a `QGridLayout` of per-view widgets instead.
 
-**Export jednotlivých pohledů zůstává.** Režim „Separate files"
-(`separateFilesCheck`, ř. 1213–1223) běží přes tentýž `renderToFile(places,…)` a
-je nezávislý na tom, jak dok zobrazuje → Fáze 7 se ho **nedotýká**.
+**Per-view export stays.** "Separate files" mode (`separateFilesCheck`, l. 1213–1223) goes through the
+same `renderToFile(places,…)` and does not depend on how the dock displays → Phase 7 does **not touch**
+it.
 
-### A. Sdílený layout engine
-- Vytáhnout výpočet ISO-E rozvržení (dnes v `exportDrawing`, ř. 1224–1245) do
-  sdílené funkce `sheetLayout(tiles, scale) → {places, sheetWmm, sheetHmm}`.
-- Používají ji: (1) složený export (beze změny chování), (2) nový canvas.
-- Větev „separate files" beze změny.
+### A. Shared layout engine
+- Extract the ISO-E layout computation (in `exportDrawing`, l. 1224–1245) into a shared
+  `sheetLayout(tiles, scale) → {places, sheetWmm, sheetHmm}`.
+- Used by (1) composed export (unchanged behavior), (2) the new canvas. "Separate files" branch unchanged.
 
-### B. `DrawingSheetWidget` — jeden canvas
-- Nahradí `QGridLayout` z `OrthoViewWidget` jedním widgetem, který drží: seznam
-  `Placement` (`OrthoViewData` + `ox,oy`), jedno `scale`, jedno `fitScale/fitOffset`
-  (fit celého listu), jedno `userZoom/userPan`.
-- `paint`: pro každý `Placement` translace na jeho pozici + vykreslení
-  edges/hatch/dims/angles/sectionLines přes společné `scale` — **recyklovat dnešní
-  per-view kreslení**, parametrizované offsetem (přesně jak už dělá `map()` v exportu).
-- Kolečko-zoom + pan tažením prázdna → celý list.
+### B. `DrawingSheetWidget` — one canvas
+- Replaces the `QGridLayout` of `OrthoViewWidget`s with one widget holding: a list of `Placement`
+  (`OrthoViewData` + `ox,oy`), one `scale`, one `fitScale/fitOffset` (fit of the whole sheet), one
+  `userZoom/userPan`.
+- `paint`: for each `Placement` translate to its position + draw
+  edges/hatch/dims/angles/sectionLines through the common `scale` — **reuse the per-view drawing**,
+  parameterized by offset (exactly as `map()` in export does).
+- Wheel zoom + pan by dragging empty space → the whole sheet.
 
-### C. Interakce přes hit-test dispatch
-- Na mouse event: najít `Placement` pod kurzorem (bbox test), mapovat
-  widget → view-local mm daného pohledu (offset + scale + zoom/pan), pak spustit
-  **tytéž handlery** co dnes `OrthoViewWidget`: tažení kvóty/labelu, rotace ⌀/R,
-  klik na kotvu, pravý klik → skok, dvojklik → editor.
-- Signály (`dimensionOffsetChanged`, …) nesou `viewIndex` jako dnes — určí se
-  z toho, který `Placement` byl zasažen.
-- Per-view checkboxy → relayout listu (přepočítat `sheetLayout`); prázdné/nezaškrtnuté
-  nezabírají místo (plyne z layoutu).
+### C. Interaction via hit-test dispatch
+- On a mouse event: find the `Placement` under the cursor (bbox test), map widget → view-local mm of that
+  view (offset + scale + zoom/pan), then run **the same handlers** as `OrthoViewWidget`:
+  dimension/label drag, ⌀/R rotation, anchor click, right click → jump, double-click → editor.
+- Signals (`dimensionOffsetChanged`, …) carry `viewIndex` as before — determined by the `Placement` hit.
+- Per-view checkboxes → sheet relayout (recompute `sheetLayout`); empty/unchecked ones take no space
+  (follows from the layout).
 
-### D. Polish / testy
-- `showAnchors`, scale spinbox beze změny (globální nad celým listem).
-- Volitelně gesto „zaměřit pohled" (dvojklik do prázdna pohledu → přizoomovat na
-  jeho bbox) — nice-to-have, ne nutnost; jinak zoom do detailu = přiblížit+posunout.
-- Test: layout pozice canvasu == export (regrese sdílené funkce); hit-test mapuje
-  klik ve složeném listu na správný pohled + bod.
+### D. Polish / tests
+- `showAnchors`, scale spinbox unchanged (global over the whole sheet).
+- Optional "focus view" gesture (double-click empty space in a view → zoom to its bbox) — nice-to-have;
+  otherwise zoom to detail = zoom in + pan.
+- Test: canvas layout positions == export (regression of the shared function); hit-test maps a click in
+  the composed sheet to the right view + point.
 
-### Pořadí
-A (sdílený layout) → B (canvas paint) → C (interakce) → D (polish).
+### Order
+A (shared layout) → B (canvas paint) → C (interaction) → D (polish).
 
-### Rizika
-- Interakce je hlavní objem — hit-test + přemapování transformace na per-view
-  offset. Dobře ohraničené (handlery se recyklují 1:1).
-- Souřadnice canvasu musí sedět 1:1 s exportem → garantuje sdílená `sheetLayout`.
-- Zoom/pan stav přežít refresh geometrie (uchovat při `setViews`).
+### Risks
+- Interaction is the main volume — hit-test + remapping the transform to a per-view offset. Well bounded
+  (handlers are reused 1:1).
+- Canvas coordinates must match the export 1:1 → guaranteed by the shared `sheetLayout`.
+- Zoom/pan state must survive a geometry refresh (keep it in `setViews`).
 
-## Fáze 8 — Detail (výřez ve větším měřítku)  🔶 naplánováno (staví na Fázi 7)
+## Phase 8 — Detail (enlarged detail view)  ✅ DONE (2026-07-07; builds on Phase 7)
 
-Norma ČSN EN ISO 128-34 / ISO 5455: oblast v mateřském pohledu orámovat **tenkou
-kružnicí** + **velké písmeno**; zvětšenina zvlášť, nadepsaná „**Detail A (5:1)**".
+Standard ČSN EN ISO 128-34 / ISO 5455: frame the area in the parent view with a **thin circle** + a
+**capital letter**; the enlargement separately, titled "**Detail A (5:1)**".
 
-**Rozhodnutí (2026-07-07):**
-- **Ne** 3D marker `detail()` — detail je z definice vázaný na konkrétní pohled;
-  „view-nezávislost" 3D koule je jen zdánlivá. Detail patří do rodiny `@dim`.
-- **Anotace `// @detail`** (jako `@dim`), vzniká **nakreslením kružnice nad
-  dlaždicí** (naklikat → materializovat). Návrh:
-  `// @detail A parent=front cx=12.4 cy=8.1 r=6 scale=5`
-- `parent` = **standardní pohled nebo řez** (`front/back/left/right/top/bottom`
-  nebo `section<jméno>`). **Detail z detailu nepodporujeme.**
-- Střed = **`cx,cy` ve view-local mm** (holé souřadnice; **drift** při posunu
-  modelu je akceptované riziko uživatele — případný upgrade na world-kotvu později).
-- **Měřítko volitelné** (nezávislé na měřítku výkresu), v titulku „(5:1)".
-- **Sirotek = měkký:** když `parent` (řez) zmizí, detail se **přeskočí + varování**
-  — stejný vzor jako nevyřešená `@dim` (`MainWindow.cc:4489,4532` dělají `continue`).
-  Detail nad standardním pohledem nikdy neosiří (těch 6 pohledů je fixních).
-- Nová dlaždice = hrany (a šrafy) parenta **oříznuté na kružnici** (úsečka × kruh
-  nad `OrthoViewData.edges`), vykreslené s `vd.scale = scale`; přistane na
-  sjednoceném listu z Fáze 7.
+**Decisions (2026-07-07):**
+- **No** 3D marker `detail()` — a detail is by definition tied to a specific view; "view independence" of
+  a 3D sphere is only apparent. Detail belongs to the `@dim` family.
+- **Annotation `// @detail`** (like `@dim`), created by **drawing a circle over a tile** (click →
+  materialize). Design: `// @detail A parent=front cx=12.4 cy=8.1 r=6 scale=5`
+- `parent` = **standard view or section** (`front/back/left/right/top/bottom` or `section<name>`).
+  **Detail of a detail is not supported.**
+- Center = **`cx,cy` in view-local mm** (bare coordinates; **drift** when the model moves is a risk the
+  user accepts — possible upgrade to a world anchor later).
+- **Scale is selectable** (independent of the drawing scale), "(5:1)" in the title.
+- **Soft orphan:** if `parent` (a section) disappears, the detail is **skipped + warning** — same pattern
+  as an unresolved `@dim` (`MainWindow.cc:4489,4532` † do `continue`). A detail over a standard view is
+  never orphaned (those 6 views are fixed).
+- New tile = parent's edges (and hatching) **clipped to the circle** (segment × circle over
+  `OrthoViewData.edges`), drawn with `vd.scale = scale`; lands on the unified Phase 7 sheet.
 
-### Stav (2026-07-07): HOTOVO Fáze 7 i 8
-- **Fáze 7** — `DrawingSheetWidget` nahradil grid `OrthoViewWidget`ů: jeden list,
-  jeden fit+zoom/pan, sdílený `computeSheetLayout()` (dok i složený export;
-  „separate files" beze změny). Interakce přes `placementAt()` hit-test, signály
-  nesou `viewIndex`. Commit `a2fa889ad`. Ověřeno headless (Xvfb :99 + screenshot):
-  všechny vybrané pohledy na jednom listu v ISO-E, tituly, řezová čára + „Section
-  A–A", kvóty.
-- **Fáze 8** — `// @detail parent= cx= cy= r= scale=`: tenká kružnice + písmeno na
-  rodiči (`OrthoDetailMark`), zvětšená dlaždice „Detail A (n:1)" (ořez úsečka×kruh),
-  per-tile `drawScale` na canvasu i v exportu, tlačítko „New detail" (rubber-band →
-  `detailRequested` → `onDetailRequested` zapíše řádek). Parent = std. pohled nebo
-  řez; sirotek měkce přeskočen (warning). Commit `61ed51edb`. Ověřeno headless:
-  nakreslení kroužku zapsalo `@detail`, značka „A" na Frontu + dlaždice „Detail A
-  (2:1)".
-- **Zbývá jako drobnost:** drift `cx,cy` při posunu modelu (akceptováno); volitelně
-  world-kotva středu; PNG „Save Sheet" grabuje canvas v aktuálním zoomu.
+### Status (2026-07-07): Phases 7 and 8 DONE
+- **Phase 7** — `DrawingSheetWidget` replaced the grid of `OrthoViewWidget`s: one sheet, one fit+zoom/pan,
+  shared `computeSheetLayout()` (dock and composed export; "separate files" unchanged). Interaction via
+  `placementAt()` hit-test, signals carry `viewIndex`. Commit `a2fa889ad`. Verified headless (Xvfb :99 +
+  screenshot): all selected views on one ISO-E sheet, titles, cutting line + "Section A–A", dimensions.
+- **Phase 8** — `// @detail parent= cx= cy= r= scale=`: thin circle + letter on the parent
+  (`OrthoDetailMark`), enlarged tile "Detail A (n:1)" (segment×circle clip), per-tile `drawScale` on
+  canvas and in export, "New detail" button (rubber band → `detailRequested` → `onDetailRequested` writes
+  the line). Parent = standard view or section; orphan softly skipped (warning). Commit `61ed51edb`.
+  Verified headless: drawing a circle wrote `@detail`, mark "A" on Front + tile "Detail A (2:1)".
+- **Minor leftovers:** `cx,cy` drift when the model moves (accepted); optional world anchor of the center;
+  PNG "Save Sheet" grabs the canvas at the current zoom.
 
-## Fáze 9 — rozvržení listu: mezery + ruční umístění dlaždic  ✅ HOTOVO (2026-07-07)
-- **Mezery/oddělení:** `gapMm` 12→16, extra `blockGapMm` před blokem řezů/detailů
-  (řádky ≥3) v `computeSheetLayout`; dok i export. Commit `3f8c7c763`.
-- **Ruční umístění řezu/detailu do volného místa** (rozhodnuto A = tažení + zápis
-  do zdroje): `OrthoViewData.movable/placeKey/hasAt/atMm`; dlaždice s `at=` plave na
-  dané sheet-mm pozici (mimo mřížku, list se zvětší), ostatní zůstávají v ISO-E.
-  Canvas táhne pohyblivou dlaždici (`viewIndex==-1`) → `tilePlaced(placeKey,x,y)` →
-  MainWindow zapíše `at=x,y` do `// @detail` řádku, resp. do/nový `// @section <name>
-  at=x,y`. Commit `f7211e8b7`. Ověřeno headless: přetažení „Section A–A" do prázdného
-  sloupce zapsalo `// @section A at=92.686,87.173` a dlaždici tam přesunulo.
+## Phase 9 — sheet layout: gaps + manual tile placement  ✅ DONE (2026-07-07)
+- **Gaps/separation:** `gapMm` 12→16, extra `blockGapMm` before the section/detail block (rows ≥3) in
+  `computeSheetLayout`; dock and export. Commit `3f8c7c763`.
+- **Manual placement of a section/detail into free space** (decided A = drag + write to source):
+  `OrthoViewData.movable/placeKey/hasAt/atMm`; a tile with `at=` floats at the given sheet-mm position
+  (outside the grid, the sheet grows), others stay in ISO-E. The canvas drags a movable tile
+  (`viewIndex==-1`) → `tilePlaced(placeKey,x,y)` → MainWindow writes `at=x,y` into the `// @detail` line,
+  or into an existing/new `// @section <name> at=x,y`. Commit `f7211e8b7`. Verified headless: dragging
+  "Section A–A" into an empty column wrote `// @section A at=92.686,87.173` and moved the tile there.
 
-## Fáze 10 — labely (3D text callouty) + barevná výplň výkresů  ✅ HOTOVO (2026-07-11)
+## Phase 10 — labels (3D text callouts) + drawing color fill  ✅ DONE (2026-07-11)
 
-Dvě funkce (rozhodnutí uživatele 2026-07-11):
+Two features (user's decision 2026-07-11):
 
-### 10A — Labely (3D text s vodicí čárou, ve výkresech i kamerách)
-- **Marker `label("A", "text")`** — nový neviditelný uzel (`src/core/LabelNode.{h,cc}`,
-  vzor `DimrefNode`): jméno + text, prochází transformacemi, prázdná grupa v
-  `NodeVisitor`, `collectLabels()`. Registrace `Builtins.cc` + CMake. `text` default =
-  jméno. Regrese `dump/echo-label-node`.
-- **Komentář `// @label A [proj=front|…|cam:<jméno>] [laboff=dx,dy] [text="…"] [leader=on|off]`**
-  — parsuje `resolveLabels()` (v `MainWindow.cc`, vzor `resolveDrawing`/`@dim`). `proj`
-  určuje, kde se label vypíše (prázdné = všechny ortho pohledy; `cam:<jméno>` = konkrétní
-  kamera); `laboff` = posun textu od promítnutého bodu (mm ve výkresu, px v kameře; dx=vpravo,
-  dy=nahoru). Mezi textem a bodem se kreslí **leader**. Duplicity jmen `A#i` jako dimref.
-- **Výkresy:** `OrthoLabel` v `OrthoViewData`; projekce v per-view loopu (gate `proj==key`),
-  kreslení v `DrawingSheetWidget::paintPlacement` (černý text + leader + tečka na kotvě) i ve
-  vektorovém exportu (SVG/PDF/DXF). Label markery = zelené klikací tečky (gate „Reference points").
-  **Plná parita s kótami:** tažení textu → `laboff=` zpět (`onLabelTextMoved`), pravý klik skok,
-  dvojklik editor (`onLabelDoubleClicked`, text/proj/leader/delete), klik na zelenou kotvu →
-  `// @label` (`onLabelAnchorClicked`).
-- **Kamery:** `CameraViewDock` přepsán z pasivního `QLabel` na `CameraImageView` (letterbox +
-  overlay + tažení). `MainWindow::refreshCameras` promítá labely `proj=cam:<jméno>` přes GL
-  matice snímku (`FboSnapshotView.modelview/projection`, MVP ručně) na pixely; kreslí text+leader,
-  „Save PNG" ukládá i s overlayem. **Plná parita vč. tvorby:** `label()` markery se promítají i
-  na snímek jako **zelené klikací tečky** (i bez `@label` řádku); klik → `// @label <jméno>
-  proj=cam:<jméno kamery>` (`onCameraLabelAnchorClicked`). Tažení/skok/editor přeposláno na tytéž
-  sloty (laboff v px). **Pozor:** kamera se jmenuje `camera(name="main")` (pojmenovaně), ne
-  pozičně — jinak je jméno prázdné a `proj=cam:main` nematchne.
+### 10A — Labels (3D text with a leader line, in drawings and cameras)
+- **Marker `label("A", "text")`** — new invisible node (`src/core/LabelNode.{h,cc}`, pattern
+  `DimrefNode`): name + text, passes through transformations, empty group in `NodeVisitor`,
+  `collectLabels()`. Registered in `Builtins.cc` + CMake. `text` default = name. Regression
+  `dump/echo-label-node`.
+- **Comment `// @label A [proj=front|…|cam:<name>] [laboff=dx,dy] [text="…"] [leader=on|off]`** — parsed
+  by `resolveLabels()` (in `MainWindow.cc`, pattern `resolveDrawing`/`@dim`). `proj` says where the label
+  is printed (empty = all ortho views; `cam:<name>` = a specific camera); `laboff` = text offset from the
+  projected point (mm in a drawing, px in a camera; dx=right, dy=up). A **leader** is drawn between text
+  and point. Duplicate names `A#i` as with dimref.
+- **Drawings:** `OrthoLabel` in `OrthoViewData`; projection in the per-view loop (gate `proj==key`),
+  drawn in `DrawingSheetWidget::paintPlacement` (black text + leader + dot at the anchor) and in vector
+  export (SVG/PDF/DXF). Label markers = green clickable dots (gate "Reference points"). **Full parity with
+  dimensions:** text drag → `laboff=` back (`onLabelTextMoved`), right-click jump, double-click editor
+  (`onLabelDoubleClicked`, text/proj/leader/delete), click a green anchor → `// @label`
+  (`onLabelAnchorClicked`).
+- **Cameras:** `CameraViewDock` rewritten from a passive `QLabel` to `CameraImageView` (letterbox + overlay
+  + dragging). `MainWindow::refreshCameras` projects labels with `proj=cam:<name>` through the snapshot's
+  GL matrices (`FboSnapshotView.modelview/projection`, manual MVP) to pixels; draws text+leader, "Save PNG"
+  saves the overlay too. **Full parity incl. creation:** `label()` markers are also projected onto the
+  image as **green clickable dots** (even without a `@label` line); click → `// @label <name>
+  proj=cam:<camera name>` (`onCameraLabelAnchorClicked`). Drag/jump/editor forwarded to the same slots
+  (laboff in px). **Note:** the camera is named by `camera(name="main")` (named argument), not
+  positionally — otherwise the name is empty and `proj=cam:main` does not match.
 
-### 10B — Barevná výplň výkresů (živě v doku + SVG/PDF, hrany černé)
-- `projectViewFaces()` v `export_line_drawing.{h,cc}`: per-face barvy z `PolySet.color_indices`
-  /`colors`, řazeno painter's algoritmem (nejdál první), nebarevné plochy přeskočeny (zůstanou bílé).
-- Checkbox **„Fill colors"** v doku → `OrthoViewData.fills`, kreslení **pod** hrany (dok i
-  SVG/PDF export). DXF zůstává čárový. Unit test `[fill]` (řazení + přeskočení nebarevných).
+### 10B — Drawing color fill (live in the dock + SVG/PDF, black edges)
+- `projectViewFaces()` in `export_line_drawing.{h,cc}`: per-face colors from
+  `PolySet.color_indices`/`colors`, sorted by the painter's algorithm (farthest first), uncolored faces
+  skipped (stay white).
+- Checkbox **"Fill colors"** in the dock → `OrthoViewData.fills`, drawn **below** the edges (dock and
+  SVG/PDF export). DXF stays line-only. Unit test `[fill]` (sorting + skipping uncolored).
 
-Ověřeno headless (Xvfb :99, screenshoty): labely v Front/Top s leadery + per-projekce gating,
-barevná výplň červená/zelená s černými hranami, label „top face" na snímku kamery `main`.
-Unit (190 assertions) + 56 deterministických regresí (vč. `label-node`) zelené.
+Verified headless (Xvfb :99, screenshots): labels in Front/Top with leaders + per-projection gating,
+red/green color fill with black edges, label "top face" on the image of camera `main`. Unit (190
+assertions) + 56 deterministic regressions (incl. `label-node`) green.
 
-**Zbývá jako drobnost / možné rozšíření:** bug detekce viditelných hran (siluety) — samostatně,
-uživatel ho hledá.
+**Minor leftover / possible extension:** visible edge (silhouette) detection bug — separate, the user is
+looking for it.
 
-## Fáze 11 — použitelnost doku Drawing: uvolnit kóty + výkon nad velkými meshi  ✅ 11A–C HOTOVO (2026-07-20)
+## Phase 11 — Drawing dock usability: free the dimensions + performance on large meshes  ✅ 11A–C DONE (2026-07-20)
 
-Motivace (uživatel, 2026-07-20): nad dvěma naimportovanými STL plošného spoje je dok
-Drawing „hodně zamrzlý", a popisky kót se odmítají posunout mimo viditelnou plochu doku.
+Motivation (user, 2026-07-20): with two imported PCB STLs the Drawing dock is "very frozen", and dimension
+labels refuse to move outside the visible dock area.
 
-### 11A — zrušit clamp popisek na viewport  ✅
-**Bug.** `DrawingSheetWidget::paintPlacement` napevno vtlačí box popisky do obdélníku
-widgetu: `DrawingViewDock.cc:373-375` (lambda `drawLabel`, lineární i radiální kóty) a
-`DrawingViewDock.cc:508-510` (úhlové kóty):
+### 11A — remove label clamping to the viewport  ✅
+**Bug.** `DrawingSheetWidget::paintPlacement` forces the label box into the widget rectangle:
+`DrawingViewDock.cc:373-375` † (lambda `drawLabel`, linear and radial dimensions) and
+`DrawingViewDock.cc:508-510` † (angular dimensions):
 ```cpp
 const double bx = std::clamp(box.x(), 1.0, width()  - box.width()  - 1.0);
 const double by = std::clamp(box.y(), 1.0, height() - box.height() - 1.0);
 ```
-Pozůstatek z éry per-view `OrthoViewWidget`ů (každý pohled vlastní widget, bez zoom/pan),
-kde clamp držel popisku viditelnou. Na jednom canvasu Fáze 7 to znamená, že se popisky při
-panu/zoomu **lepí na okraj doku** místo aby odjely s výkresem. Vedlejší efekt: tažení popisky
-k okraji se vizuálně zastaví, ale do zdroje se zapíše nezclampované `labAlongPx/labPerpPx`
-→ po refreshi „poskočí". Vektorový export clamp nemá → dok je dnes ne-WYSIWYG.
+A leftover from the per-view `OrthoViewWidget` era (each view its own widget, no zoom/pan), where the clamp
+kept the label visible. On the single Phase 7 canvas it makes labels **stick to the dock edge** during
+pan/zoom instead of moving with the drawing. Side effect: dragging a label to the edge visually stops, but
+the unclamped `labAlongPx/labPerpPx` is written to the source → it "jumps" after refresh. Vector export has
+no clamp → the dock is non-WYSIWYG.
 
-**Oprava:** clamp na obou místech odstranit. Malý nezávislý zásah, dělá se první.
+**Fix:** remove the clamp in both places. Small independent change, done first.
 
-### 11B — cache projekce (největší výkonová výhra)  ✅
-**Diagnóza.** Každá editace kóty/labelu/dlaždice zapíše zdroj a zavolá
-`refreshDrawingViews()` (`MainWindow.cc:4003, 4033, 4074, 4191, 4339, 4359, 4406`), která
-v `MainWindow.cc:5249` volá `projectViewEdges()` **znovu pro každou dlaždici**. Ta
-(`export_line_drawing.cc:311`) je nejdražší článek celého řetězce:
-`FeatureEdges::select` přes všechny facy + postavení `DepthBuffer` (rasterizace celého
-meshe) + HLR vzorkování **až 400 vzorků na hranu**. Pro 6 pohledů + řezy + detaily nad
-PCB meshem to jsou vteřiny — a spustí se to při **puštění myši po každém posunu kóty**.
+### 11B — projection cache (biggest performance win)  ✅
+**Diagnosis.** Every dimension/label/tile edit writes the source and calls `refreshDrawingViews()`
+(`MainWindow.cc:4003, 4033, 4074, 4191, 4339, 4359, 4406` †), which at `MainWindow.cc:5249` † calls
+`projectViewEdges()` **again for every tile**. That (`export_line_drawing.cc:311`) is the most expensive
+link of the chain: `FeatureEdges::select` over all faces + building the `DepthBuffer` (rasterizing the whole
+mesh) + HLR sampling with **up to 400 samples per edge**. For 6 views + sections + details over a PCB mesh
+that is seconds — triggered on **mouse release after every dimension move**.
 
-Komentář na `MainWindow.cc:5136-5139` tvrdí, že opakované refreshe jsou levné, protože
-`GeometryEvaluator` hitne cache. To platí pro **mesh**, ale **ne pro projekci** — ta dnes
-žádnou cache nemá.
+The comment at `MainWindow.cc:5136-5139` † claims repeated refreshes are cheap because `GeometryEvaluator`
+hits the cache. True for the **mesh**, **not for the projection** — it had no cache.
 
-**Návrh:** cache `projectViewEdges`/`projectViewFaces`/`projectSection` klíčovaná na
-(identita geometrie, směr pohledu, `scale`, fill flag, crease angle) → `edges/hatch/fills`.
-Změna `// @dim` / `// @label` / posun dlaždice geometrii nemění → cache hit → editace kót
-je **okamžitá nezávisle na velikosti meshe**. Odhad: ~80 % vnímaného zamrznutí.
+**Design:** cache `projectViewEdges`/`projectViewFaces`/`projectSection` keyed by (geometry identity, view
+direction, `scale`, fill flag, crease angle) → `edges/hatch/fills`. Changing `// @dim` / `// @label` / tile
+position does not change geometry → cache hit → dimension editing is **instant regardless of mesh size**.
+Estimate: ~80 % of the perceived freeze.
 
-### 11C — levné výhry v paintu  ✅
-Nezávislé na 11B, lokální změny v `paintPlacement`:
-- `painter.drawLines(QVector<QLineF>)` v jedné dávce místo N volání `drawLine` na hranu.
-- Mapování nechat na `painter.setTransform()` místo dvou `QPointF` transformací na hranu.
-- Cull hran mimo viditelný obdélník (při zoomu je většina hran mimo plátno).
-- Vypnout antialiasing po dobu tažení / panu.
+### 11C — cheap paint wins  ✅
+Independent of 11B, local changes in `paintPlacement`:
+- `painter.drawLines(QVector<QLineF>)` in one batch instead of N `drawLine` calls per edge.
+- Leave mapping to `painter.setTransform()` instead of two `QPointF` transforms per edge.
+- Cull edges outside the visible rectangle (when zoomed in, most edges are off-canvas).
+- Antialiasing off while dragging / panning.
 
-### 11D — vrstvení + pixmap cache  ⬜ rozhodne se později
-Návrh uživatele: statická vrstva (fills/hatch/edges/section lines) do `QPixmap`,
-invalidovaná jen při změně geometrie / zoomu / velikosti widgetu; kóty a labely se kreslí
-živě nad ni. Přidání/editace kóty pak překresluje jen tenkou vrstvu.
+### 11D — layering + pixmap cache  → superseded by 13A
+User's proposal: static layer (fills/hatch/edges/section lines) in a `QPixmap`, invalidated only on
+geometry / zoom / widget size change; dimensions and labels drawn live on top. Adding/editing a dimension
+then redraws only a thin layer.
 
-Upřesnění k návrhu:
-- **Pan nepotřebuje re-render vůbec** — nemění měřítko, je to čistý blit s offsetem.
-- **Zoom** — okamžitě škálovaný (rozmazaný) blit + přerender, jak uživatel navrhl. Ale
-  přerender **ne ve vlákně**: `QPainter` nad `QPixmap` není thread-safe a `places` by
-  chtěla zámek. Stačí odložit přerender `QTimer`em ~150 ms po ustání kolečka — vizuálně
-  týž efekt, o řád méně rizika.
+Refinements:
+- **Pan needs no re-render at all** — scale does not change, it is a pure blit with an offset.
+- **Zoom** — immediate scaled (blurry) blit + re-render, as the user proposed. But re-render **not in a
+  thread**: `QPainter` on `QPixmap` is not thread-safe and `places` would need a lock. Enough to delay the
+  re-render by a `QTimer` ~150 ms after the wheel stops — visually the same, an order of magnitude less risk.
 
-**Rozhodnutí odloženo:** 11D sáhne i do `paintPlacement` a hit-testu, takže je to
-podstatně větší zásah než 11A–C. Nejdřív udělat 11A–C a **změřit**; je dost možné, že
-vrstvení pak nebude potřeba. Rozhodnout až podle naměřeného stavu.
+**Decision postponed:** 11D also touches `paintPlacement` and hit-testing, a much bigger change than 11A–C.
+Do 11A–C first and **measure**; layering may not be needed. Decide by measurement.
 
-### Pořadí
-11A (clamp) → 11B (cache projekce) → 11C (paint) → změřit → rozhodnout o 11D.
+### Order
+11A (clamp) → 11B (projection cache) → 11C (paint) → measure → decide on 11D.
 
-### Stav implementace (2026-07-20)
-- **11A** — clamp odstraněn na **třech** místech, ne dvou: `drawLabel` (lineární +
-  radiální kóty), úhlové kóty, a **textové labely `// @label`** (ten se v původní
-  analýze přehlédl). Ověřeno headless: po panu listu kóty odjedou s pohledem místo
-  aby se zastavily na okraji doku.
-- **11B** — `MainWindow::DrawingProjCache`: `projectViewEdges` / `projectViewFaces`
-  per index pohledu, `projectSection` per (rovina, flip, hatch, fills). Klíč = objekt
-  geometrie, který si cache **drží přes `shared_ptr`**, takže se novému meshi nemůže
-  vrátit stará položka recyklovanou adresou. Řezy v `std::deque` (ne `vector`) —
-  `cachedSection` vydává reference dovnitř kontejneru a pozdější vklad je nesmí
-  invalidovat.
-- **11C** — hrany/šrafy/výplně jdou přes `QTransform` dlaždice + dávkové `drawLines`
-  (žádné mapování po úsečkách, u plně viditelné dlaždice **nulová kopie**); cosmetic
-  pen drží tloušťky v device px; culling na viditelný obdélník jen když je dlaždice
-  částečně mimo; antialiasing vypnutý po dobu tažení (a `update()` po puštění, aby
-  se poslední snímek dokreslil vyhlazeně).
+### Implementation status (2026-07-20)
+- **11A** — clamp removed in **three** places, not two: `drawLabel` (linear + radial dimensions), angular
+  dimensions, and **text labels `// @label`** (missed in the original analysis). Verified headless: after
+  panning, dimensions move off with the view instead of stopping at the dock edge.
+- **11B** — `MainWindow::DrawingProjCache`: `projectViewEdges` / `projectViewFaces` per view index,
+  `projectSection` per (plane, flip, hatch, fills). Key = the geometry object, which the cache **holds by
+  `shared_ptr`**, so a new mesh can never get a stale entry through a recycled address. Sections in a
+  `std::deque` (not `vector`) — `cachedSection` hands out references into the container and a later insert
+  must not invalidate them.
+- **11C** — edges/hatching/fills go through the tile's `QTransform` + batched `drawLines` (no per-segment
+  mapping, **zero copy** for a fully visible tile); a cosmetic pen keeps widths in device px; culling to the
+  visible rectangle only when the tile is partly outside; antialiasing off while dragging (and `update()` on
+  release so the last frame is drawn smooth).
 
-## Fáze 12 — kóty a labely v řezech (+ chybějící data v detailech)  ✅ HOTOVO (2026-07-20)
+## Phase 12 — dimensions and labels in sections (+ missing data in details)  ✅ DONE (2026-07-20)
 
-Dnes **řezová dlaždice kóty nepodporuje**. Kóty se počítají jen ve smyčce přes 6
-standardních pohledů, gated na `proj == key`; `normalizeProj` (`MainWindow.cc:3835`,
-použité při parsování `// @dim … proj=` na `4745`) rozeznává jen
-`front/back/left/right/top/bottom`. Řezy se staví v samostatné smyčce
-(`MainWindow.cc:5412-5446`), která plní jen `fills/edges/hatch/title` — `vd.dims`,
-`vd.anchors` ani `vd.labels` se tam nikdy nenaplní. Napsat `proj=sectionA` proto dnes
-nic nechytí.
+The **section tile did not support dimensions**. Dimensions were computed only in the loop over the 6
+standard views, gated on `proj == key`; `normalizeProj` (`MainWindow.cc:4163`, used when parsing `// @dim …
+proj=` at `5151`) recognized only `front/back/left/right/top/bottom`. Sections are built in a separate loop
+(`MainWindow.cc:5412-5446` †) that filled only `fills/edges/hatch/title` — never `vd.dims`, `vd.anchors` or
+`vd.labels`. So `proj=sectionA` matched nothing.
 
-### Rozhodnutí (2026-07-20)
+### Decisions (2026-07-20)
 
-**Řezy zůstávají obecné (libovolná rovina), NEomezujeme je na směry os.** Zvažováno a
-zamítnuto, protože:
-- Obecnost není volba, kterou lze vzít zpět: `section()` nemá parametr orientace
-  (`SectionNode.cc:49` bere jen `name`, `flip`, `hatch`) — rovina vzniká **výhradně
-  z akumulované transformace rodičů** (`rotate([0,45,0]) … section("A")`), stejně jako
-  u `camera()` a `dimref()`. „Omezit na osy" by znamenalo aktivně detekovat neosovou
-  world matici a hlásit chybu / snapovat = práce navíc, ne ušetřená, plus breaking change.
-- Nic by to nezjednodušilo: `projectSection` už si lokální rám počítá
-  (`export_line_drawing.cc:461`, `const Transform3d L = worldFrame.inverse()`), takže
-  projekce kotvy je `L * anchorPos` → vezmi `(x, y)`. Osově zarovnaná varianta by ušetřila
-  jeden řádek.
-- Šikmý řez sestavou je jeden z hlavních důvodů, proč řezy mít.
+**Sections stay general (any plane), NOT limited to axis directions.** Considered and rejected because:
+- Generality is not an option that can be taken back: `section()` has no orientation parameter
+  (`SectionNode.cc:49` takes only `name`, `flip`, `hatch`) — the plane comes **solely from the accumulated
+  parent transformation** (`rotate([0,45,0]) … section("A")`), as with `camera()` and `dimref()`. "Limit to
+  axes" would mean actively detecting a non-axis world matrix and reporting an error / snapping = extra work,
+  not less, plus a breaking change.
+- It would simplify nothing: `projectSection` already computes its local frame
+  (`export_line_drawing.cc:461`, `const Transform3d L = worldFrame.inverse()`), so projecting an anchor is
+  `L * anchorPos` → take `(x, y)`. An axis-aligned variant would save one line.
+- An oblique section through an assembly is one of the main reasons to have sections.
 
-**Kotvy mimo rovinu řezu = kolmý průmět do roviny.** Žádné nové pravidlo — je to přesně
-to, co dělají ortho pohledy dnes: `MainWindow.cc:4476-4477` vybere `hAxis`/`vAxis` a
-třetí souřadnici zahodí, což je kolmý průmět do roviny pohledu. U řezu je směr pohledu
-totožný s normálou roviny, takže „zahodit z v lokálním rámu `L`" je tatáž operace.
+**Anchors off the section plane = perpendicular projection onto the plane.** Not a new rule — exactly what
+ortho views do: `MainWindow.cc:4476-4477` † picks `hAxis`/`vAxis` and drops the third coordinate. For a section
+the view direction equals the plane normal, so "drop z in the local frame `L`" is the same operation.
 
-**Otevřené k rozhodnutí při implementaci:** kotva ležící v **odříznuté** polovině se
-kolmým průmětem taky promítne do dlaždice → kóta na prvek, který v řezu není vidět.
-V ortho pohledu tenhle případ nenastává (model je celý). Varianty: (a) nechat být —
-konzistentní s tím, že kotvy se promítají i na zakryté prvky; (b) varovat; (c) skrýt.
-Přiklonit se pravděpodobně k (a).
+**Open, decide during implementation:** an anchor in the **cut-away** half is also projected into the tile →
+a dimension to a feature not visible in the section. This cannot happen in ortho views (the model is whole).
+Options: (a) leave it — consistent with anchors being projected onto occluded features too; (b) warn; (c)
+hide. Probably lean to (a).
 
-### Práce
-1. **`normalizeProj` rozšířit o `section<jméno>`** — precedens existuje, `// @detail
-   parent=` to už umí (lookup přes `sectionKey`, `MainWindow.cc:5488-5491`).
-2. **Projekce kotev/kót/labelů do rámu řezu** v section smyčce (`MainWindow.cc:5412`):
-   `L * anchorPos` → `(x, y)` → `toLocal()` (tentýž posun `minSx/maxSy`, co už používají
-   hrany na ř. 5424), plus `flip` handling. Naplnit `vd.dims`, `vd.anchors`, `vd.labels`.
-3. **Interakce zdarma:** dlaždice řezu už jde přes týž `placementAt()` hit-test a signály
-   nesou `viewIndex` — tažení/skok/editor by měly fungovat bez dalšího zásahu, jakmile
-   jsou data v `vd`.
+### Work
+1. **Extend `normalizeProj` with `section<name>`** — precedent: `// @detail parent=` already does it (lookup
+   via `sectionKey`, `MainWindow.cc:6071`).
+2. **Project anchors/dimensions/labels into the section frame** in the section loop (`MainWindow.cc:5412` †):
+   `L * anchorPos` → `(x, y)` → `toLocal()` (same `minSx/maxSy` shift the edges use at l. 5424), plus `flip`
+   handling. Fill `vd.dims`, `vd.anchors`, `vd.labels`.
+3. **Interaction for free:** the section tile already goes through the same `placementAt()` hit-test and
+   signals carry `viewIndex` — drag/jump/editor should work without further changes once the data is in `vd`.
 
-### Stav implementace (2026-07-20)
-Ověřeno headless (Xvfb :99): řez „Section A–A" ukazuje kótu `// @dim L R
-proj=sectionA measure=h` (=60) i label `proj=sectionA`, nescopovaná kóta zůstala jen
-ve standardních pohledech; tažení kóty v řezu zapsalo `offset=21.56` zpět do zdroje;
-dvojklik otevřel editor s **Projection = sectiona**; barevná výplň v řezu funguje.
+### Implementation status (2026-07-20)
+Verified headless (Xvfb :99): "Section A–A" shows dimension `// @dim L R proj=sectionA measure=h` (=60) and a
+label with `proj=sectionA`; an unscoped dimension stayed in standard views only; dragging a dimension in the
+section wrote `offset=21.56` back; double-click opened the editor with **Projection = sectiona**; color fill
+works in the section.
 
-Nad rámec původního plánu bylo nutné dodělat:
-- **`fillAnnotations(vd, key, takeUnscoped, proj)`** — projekce kotev/labelů/kót
-  vytažena ze smyčky standardních pohledů do sdílené lambdy. `takeUnscoped` rozlišuje,
-  co znamená chybějící `proj=`: pro 6 standardních pohledů „všechny" (dokumentované
-  chování), pro řezy **ne** — jinak by každá nescopovaná kóta spadla i do každého řezu.
-- **`OrthoViewData.annotated` + `projKey`** — hit-test (`hitDim`/`hitLabel`/kotvy) byl
-  gated na `viewIndex >= 0`, takže by kóty v řezu šly vykreslit, ale ne chytit. Nově
-  gate na `annotated`, což drží dlaždice **detailu** dál jako jen zobrazovací.
-- **Signály `anchorClicked` / `labelAnchorClicked` / `detailRequested` nesou `projKey`
-  místo `viewIndex`.** Bez toho by klik na kotvu v řezu vyrobil kótu s `proj=front`
-  (viewIndex −1 → `clamp(…,0,5)` → 0), což je horší než nic. Vedlejší zisk: detail lze
-  teď nakreslit i nad řezem (`parent=section<jméno>`).
-- **Dropdown projekcí v editoru kót** doplněn o řezy modelu + fallback „(not on the
-  sheet)" pro `proj=`, který na listu není.
+Needed beyond the original plan:
+- **`fillAnnotations(vd, key, takeUnscoped, proj)`** — projection of anchors/labels/dimensions extracted from
+  the standard view loop into a shared lambda. `takeUnscoped` decides what a missing `proj=` means: "all" for
+  the 6 standard views (documented behavior), **not** for sections — otherwise every unscoped dimension would
+  land in every section.
+- **`OrthoViewData.annotated` + `projKey`** — hit-testing (`hitDim`/`hitLabel`/anchors) was gated on
+  `viewIndex >= 0`, so section dimensions could be drawn but not grabbed. Now gated on `annotated`, which
+  keeps the **detail** tile display-only.
+- **Signals `anchorClicked` / `labelAnchorClicked` / `detailRequested` carry `projKey` instead of
+  `viewIndex`.** Otherwise clicking an anchor in a section would create a dimension with `proj=front`
+  (viewIndex −1 → `clamp(…,0,5)` → 0), worse than nothing. Bonus: a detail can now be drawn over a section too
+  (`parent=section<name>`).
+- **Projection dropdown in the dimension editor** extended with the model's sections + fallback "(not on the
+  sheet)" for a `proj=` that is not on the sheet.
 
-### Bugfix (2026-07-24): `measure=h/v/planar` v řezu počítalo špatnou hodnotu
+### Bugfix (2026-07-24): `measure=h/v/planar` in a section computed a wrong value
 
-Nahlásil uživatel: v řezu se kóta **nakreslí správně**, ale **hodnota je špatně**;
-jinde je to v pořádku.
+Reported by the user: in a section the dimension is **drawn correctly** but the **value is wrong**; fine
+elsewhere.
 
-Příčina: `measureAxes()` (`MainWindow.cc`) mapovala `proj` na **indexy world os**
-a znala jen šest standardních pohledů. Řez má `proj = "section<jméno>"`, což
-neodpovídá žádné větvi a **tiše propadlo na default = nárys (XZ)** — takže se
-`h`/`v` v řezu měřily podél world X/Z bez ohledu na natočení roviny řezu. Čára
-byla správně, protože ta jde jinou cestou (`fillAnnotations` promítá přes
+Cause: `measureAxes()` (`MainWindow.cc`) mapped `proj` to **world axis indices** and knew only the six
+standard views. A section has `proj = "section<name>"`, which matches no branch and **silently fell through to
+the default = front (XZ)** — so `h`/`v` in a section were measured along world X/Z regardless of the plane's
+rotation. The line was right because it takes another path (`fillAnnotations` projects via
 `info.world.inverse()`).
 
-Indexy os to principiálně vyjádřit nemohly: řez je **libovolný rámec v prostoru**
-(screen x = jeho lokální X, y = lokální Y). Nahrazeno `measureDirs()`, které
-vrací dva světové směry — pro řez sloupce 0 a 1 z `info.world` (normalizované,
-kdyby transformace nesla měřítko), jinak jednotkové osy jako dosud. `dimLength()`
-počítá `|d·hDir|`; pro standardní pohledy je to bitově totéž co dřív
-(`d.dot(Unit(k)) == d[k]`). Rámce řezů se sbírají přes `collectSections()`
-a předávají do `resolveDrawing()`.
+Axis indices could not express it in principle: a section is an **arbitrary frame in space** (screen x = its
+local X, y = local Y). Replaced by `measureDirs()`, which returns two world directions — for a section,
+columns 0 and 1 of `info.world` (normalized in case the transformation carries scale), otherwise unit axes as
+before. `dimLength()` computes `|d·hDir|`; for standard views bitwise the same as before
+(`d.dot(Unit(k)) == d[k]`). Section frames are collected by `collectSections()` and passed to
+`resolveDrawing()`.
 
-Postižené bylo i `measure=planar` a **směr radiálních kót** (`angle=`) v řezu —
-opraveno spolu s tím. `measure=direct` chybu nemělo (3D vzdálenost na rámci
-nezávisí).
+`measure=planar` and the **direction of radial dimensions** (`angle=`) in a section were affected too — fixed
+together. `measure=direct` was fine (3D distance does not depend on the frame).
 
-Ověřeno headless v GUI: řez `rotate([90,0,90]) section("A")` má h = world Y;
-kóta `measure=h` mezi body lišícími se jen v Y o 15 ukazuje **15** (před opravou
-by dala 0). 107 regresních testů (dimref/camera/label/section/bend) zelených.
+Verified headless in the GUI: section `rotate([90,0,90]) section("A")` has h = world Y; a `measure=h`
+dimension between points differing only in Y by 15 shows **15** (would give 0 before). 107 regression tests
+(dimref/camera/label/section/bend) green.
 
-### Vedlejší bug (Fáze 10B), opravit spolu s tím
-Dlaždice **detailu** (`MainWindow.cc:5481-5508`) přebírá z rodiče jen `edges` a `hatch` →
-detail nemá ani kóty, ani **barevnou výplň**, i když ji rodič má. `fills` se neořezávají
-`clipToCircle` (jsou to polygony, ne úsečky — chce Sutherland-Hodgman na kruh, nebo
-clip přes `QPainterPath`).
+### Side bug (Phase 10B), fixed together
+The **detail** tile (`MainWindow.cc:5481-5508` †) took only `edges` and `hatch` from the parent → a detail had
+neither dimensions nor **color fill**, even if the parent did. `fills` were not clipped by `clipToCircle`
+(polygons, not segments — needs Sutherland-Hodgman to a circle or a `QPainterPath` clip).
 
-**Opraveno 2026-07-20:** výplně rodiče se ořezávají `QPainterPath::intersected()` s
-kružnicí detailu (kružnice se aproximuje polygonem, přesný ořez by znamenal křivé
-hrany) a kreslí se ve stejném painter's pořadí jako u rodiče. Kóty se do detailu
-**nedědí** — dlaždice detailu zůstává zobrazovací (`annotated=false`); kótovat detail
-zvlášť je samostatné rozhodnutí, ne bugfix.
+**Fixed 2026-07-20:** parent fills are clipped by `QPainterPath::intersected()` with the detail circle (the
+circle is approximated by a polygon; an exact clip would mean curved edges) and drawn in the parent's painter's
+order. Dimensions are **not** inherited by a detail — the detail tile stays display-only (`annotated=false`);
+dimensioning a detail separately is its own decision, not a bugfix.
 
-## Fáze 13 — vícevrstvé zobrazení výkresu + nastavitelné rozestupy  ✅ HOTOVO (2026-07-21)
+## Phase 13 — layered drawing display + adjustable spacing  ✅ DONE (2026-07-21)
 
-Zpětná vazba z reálného projektu (2 naimportované STL plošňáku, 2026-07-21): Fáze 11
-(cache projekce + levný paint) použitelnost **nezachránila**. Dva problémy:
+Feedback from a real project (2 imported PCB STLs, 2026-07-21): Phase 11 (projection cache + cheap paint) did
+**not** save usability. Two problems:
 
-1. **Bug — klik na kotvu v řezu nejde.** Body kotev se zobrazí, ale levý klik do řezové
-   dlaždice spustí **posun dlaždice**, ne tvorbu kóty. Příčina: pořadí hit-testů v
-   `DrawingSheetWidget::mousePressEvent` — kontrola „táhni pohyblivou dlaždici"
-   (`DrawingViewDock.cc:695`) je PŘED „klik na kotvu" (`:704`), a řezy jsou `movable`.
-   Ve standardních pohledech se to nestane (nejsou `movable`).
-2. **Výkon — tažení kóty i posun řezu je pomalé.** Kóta se nedrží kurzoru, skočí až po
-   puštění, pak se vše překreslí. Příčina: každý snímek tažení (`mouseMoveEvent` →
-   `update()` → `paintEvent`) překreslí VŠECHNU geometrii všech dlaždic. 11C zlevnilo
-   jeden paint, ale u velkého meshe je i jeden kompletní repaint delší než interval myši
-   → Qt snímky slučuje a zahazuje. Potvrzuje, že 11B/11C nestačí a je nutné vrstvení.
+1. **Bug — clicking an anchor in a section does not work.** Anchor points are shown, but a left click in a
+   section tile starts **moving the tile**, not creating a dimension. Cause: hit-test order in
+   `DrawingSheetWidget::mousePressEvent` — the "drag a movable tile" check (`DrawingViewDock.cc:695` †) comes
+   BEFORE "click an anchor" (`:704`), and sections are `movable`. Not in standard views (not `movable`).
+2. **Performance — dragging a dimension or a section is slow.** The dimension does not follow the cursor, jumps
+   only on release, then everything redraws. Cause: every drag frame (`mouseMoveEvent` → `update()` →
+   `paintEvent`) redraws ALL geometry of all tiles. 11C made one paint cheaper, but with a large mesh even one
+   full repaint takes longer than the mouse interval → Qt merges and drops frames. Confirms that 11B/11C are not
+   enough and layering is necessary.
 
-Rozhodnuto rozdělit do **dvou kroků** (13A rendering, pak 13B layout); oba naplánovány
-teď, implementují se po sobě.
+Split into **two steps** (13A rendering, then 13B layout), planned together, implemented one after the other.
 
-### 13A — vrstvy + pixmap cache (per-dlaždice)  ✅ HOTOVO (2026-07-21)
+### 13A — layers + pixmap cache (per tile)  ✅ DONE (2026-07-21)
 
-Commit `dc5944b76`. Bug (pořadí hit-testů) opraven a ověřen headless (klik na kotvu
-v řezu zapsal `// @dim TOP R proj=sectiona`). Vrstvení: geometrie dlaždice do vlastní
-cache `QPixmap` (`DrawingSheetWidget::TileLayer`, klíč `tileId`), `paintPlacement`
-rozdělen na `renderTileGeometry` (do pixmapy) + `paintTileOverlay` (živě). Zoom
-dvoufázově přes `zoomSettleTimer` (150 ms); scaled blit sedí s overlayem, protože
-`ratio*builtScale == k`. Cache přežije `setSheet` editace kóty, dropne se na změnu
-meshe přes `drawingGeomVersion` (MainWindow bumpuje spolu s projekční cache). Ověřeno
-headless: tažení kóty drží kurzor, pan i zoom zarovnané, bez vizuální regrese.
+Commit `dc5944b76`. Bug (hit-test order) fixed and verified headless (clicking an anchor in a section wrote
+`// @dim TOP R proj=sectiona`). Layering: tile geometry in its own cached `QPixmap`
+(`DrawingSheetWidget::TileLayer`, key `tileId`), `paintPlacement` split into `renderTileGeometry` (to the
+pixmap) + `paintTileOverlay` (live). Two-stage zoom via `zoomSettleTimer` (150 ms); the scaled blit matches the
+overlay because `ratio*builtScale == k`. The cache survives a dimension edit's `setSheet`, dropped on mesh
+change via `drawingGeomVersion` (MainWindow bumps it with the projection cache). Verified headless: dimension
+drag follows the cursor, pan and zoom aligned, no visual regression.
 
-Rozhodnutí (uživatel, 2026-07-21): **každá dlaždice — pohled, řez i detail — je vlastní
-vrstva (pixmapa).** Posun dlaždice po listu pak není zvláštní případ, je to „pan jedné
-dlaždice": změní se její origin, list se přeskládá blitováním. Sjednotí to všechny
-operace:
+Decision (user, 2026-07-21): **every tile — view, section or detail — is its own layer (pixmap).** Moving a tile
+on the sheet is then not a special case but "pan of one tile": its origin changes, the sheet is recomposed by
+blitting. Unifies all operations:
 
-| operace | co se děje | cena |
+| operation | what happens | cost |
 |---|---|---|
-| skládání listu | blit každé dlaždice na její pozici | — |
-| posun dlaždice (řez/detail) | změň origin jedné, přeblituj | okamžité |
-| pan | posuň blity všech | okamžité |
-| tažení kóty/labelu | živé kóty nad hotovými pixmapami | okamžité |
-| zoom | škálovaný (rozmazaný) blit, přerender po ~150 ms | okamžité + doostření |
-| změna geometrie (F5/F6) | přerender pixmap | jednorázově |
+| composing the sheet | blit each tile at its position | — |
+| moving a tile (section/detail) | change one origin, re-blit | instant |
+| pan | shift all blits | instant |
+| dimension/label drag | live dimensions over finished pixmaps | instant |
+| zoom | scaled (blurry) blit, re-render after ~150 ms | instant + sharpening |
+| geometry change (F5/F6) | re-render pixmaps | once |
 
-Práce:
-1. **Rozdělit `paintPlacement`** na `renderTileGeometry` (výplně + šrafa + hrany → do
-   pixmapy) a `paintTileOverlay` (titulek, kóty, úhly, řezové čáry, detail-značky,
-   labely, kotvy → kreslí se živě nad blit).
-2. **Cache pixmap per dlaždice** (klíč = identita dlaždice), s uloženým měřítkem, při
-   kterém byla postavená. Invalidace jen při: změně geometrie, změně zoomu, expozici
-   nové oblasti panem.
-3. **`paintEvent`**: pro každou viditelnou dlaždici zajisti aktuální pixmapu → blit na
-   pozici → živý overlay.
-4. **Zoom dvoufázově**: `QTimer` ~150 ms; během točení kolečka škálovaný blit, po ustání
-   přerender + swap.
+Work:
+1. **Split `paintPlacement`** into `renderTileGeometry` (fills + hatch + edges → pixmap) and `paintTileOverlay`
+   (title, dimensions, angles, cutting lines, detail marks, labels, anchors → drawn live over the blit).
+2. **Pixmap cache per tile** (key = tile identity) with the scale it was built at. Invalidate only on geometry
+   change, zoom change, exposure of a new area by pan.
+3. **`paintEvent`**: for each visible tile ensure a current pixmap → blit at position → live overlay.
+4. **Two-stage zoom**: `QTimer` ~150 ms; scaled blit while the wheel turns, re-render + swap after it stops.
 
-Háček (ne rozhodnutí, jen omezení): při velkém zoomu je pixmapa dlaždice mnohem větší
-než plátno → rasterizovat jen `bbox ∩ (plátno + okraj)`. Důsledek: tažení dlaždice hodně
-daleko při velkém zoomu dorenderuje kraj se zpožděním. Při fit-zoomu (kdy se dlaždice
-reálně přerovnávají) se celá vejde → plynulé. Paměť ohraničená.
+Catch (a constraint, not a decision): at high zoom a tile's pixmap is much larger than the canvas → rasterize
+only `bbox ∩ (canvas + margin)`. Consequence: dragging a tile very far at high zoom renders the edge with a
+delay. At fit zoom (where tiles are really rearranged) it fits whole → smooth. Memory is bounded.
 
-**Bug s klikem na kotvu v řezu** se opraví zvlášť a jako první (nezávislé): otestovat
-kotvu / label-marker PŘED tažením dlaždice. Kotva má malý poloměr zásahu (12 px), klik
-mimo tečky spadne dál na tažení dlaždice — správná priorita.
+**The anchor-click bug in sections** is fixed separately and first (independent): test the anchor / label marker
+BEFORE tile dragging. The anchor has a small hit radius (12 px), a click outside dots falls through to tile
+dragging — the right priority.
 
-### 13B — nastavitelné rozestupy + `// @sheet` (staví na 13A)  ✅ HOTOVO (2026-07-21)
+### 13B — adjustable spacing + `// @sheet` (builds on 13A)  ✅ DONE (2026-07-21)
 
-Standardní pohledy zůstávají v pevném ISO-E rozvržení, mění se jen **rozestup mezi nimi**.
-Řezy se dál tahají (`at=` do zdroje) — beze změny. Rozhodnutí uživatele (2026-07-21):
+Standard views stay in the fixed ISO-E layout, only the **spacing between them** changes. Sections are still
+dragged (`at=` to source) — unchanged. User's decisions (2026-07-21):
 
-- **Číselné pole „rozestup (mm)"** u zaškrtávátek pohledů. Nahradí dnešní pevný `gapMm`
-  (16) uživatelskou hodnotou → jde do `computeSheetLayout`.
-- **Tlačítko „auto"**: z rozložení kót spočítá rozestup tak, aby mezi sousedními
-  dlaždicemi zůstala cílová mezera (default 10 mm).
+- **Numeric field "spacing (mm)"** next to the view checkboxes. Replaces the fixed `gapMm` (16) with a user value
+  → goes into `computeSheetLayout`.
+- **"auto" button**: computes the spacing from the dimension layout so that a target gap (default 10 mm) remains
+  between adjacent tiles.
 
-Dopřesnění (odsouhlaseno):
-1. **Co „auto" měří:** skutečný nakreslený rozsah dlaždice **včetně přesahu kót a
-   labelů**, ne jen bbox geometrie — jinak kóty pořád přetečou do souseda. Rozsah =
-   geometrie + kótovací čáry + popisky; mezera se počítá mezi těmito rozšířenými rozsahy.
-2. **Jedna hodnota, ne H/V zvlášť** (pro začátek): „auto" nastaví tu, co je potřeba na
-   těsnějším směru. Případné rozdělení později.
+Clarifications (agreed):
+1. **What "auto" measures:** the actually drawn extent of the tile **including overhang of dimensions and
+   labels**, not just the geometry bbox — otherwise dimensions still overflow into the neighbor. Extent = geometry
+   + dimension lines + labels; the gap is computed between these extended extents.
+2. **One value, not separate H/V** (for a start): "auto" sets what the tighter direction needs. Possible split
+   later.
 
-**`// @sheet` nese CELÝ stav listu** (rozhodnutí uživatele 2026-07-21, AskUserQuestion —
-vybráno gap + views + scale + fill). Jeden komentář, sheet-level, drží WYSIWYG (dok ==
-export) a přežije reload:
+**`// @sheet` carries the WHOLE sheet state** (user's decision 2026-07-21: gap + views + scale + fill). One
+sheet-level comment, keeps WYSIWYG (dock == export) and survives reload:
 
 ```
 // @sheet gap=12 scale=2 views=front,top,right fill=on
 ```
 
-- **`gap=`** rozestup v mm (13B jádro).
-- **`views=`** které z 6 standardních pohledů jsou zaškrtnuté (nápad uživatele — dnes jen
-  UI stav doku, po uložení cestuje se souborem).
-- **`scale=`** měřítko listu (dnes spinbox „Scale", neperzistentní).
-- **`fill=`** barevná výplň on/off (dnes checkbox, neperzistentní).
+- **`gap=`** spacing in mm (13B core).
+- **`views=`** which of the 6 standard views are checked (user's idea — previously only dock UI state; now it
+  travels with the file).
+- **`scale=`** sheet scale (previously the non-persistent "Scale" spinbox).
+- **`fill=`** color fill on/off (previously a non-persistent checkbox).
 
-Důsledek: přepnutí zaškrtávátka pohledu / změna scale / fill / gap **zapíše do zdroje**
-(jako řezy/kóty), a `refreshDrawingViews` čte `// @sheet` a nastaví ovládací prvky doku
-podle něj. Pozor na zpětnou vazbu: při nastavování ovládacích prvků ze zdroje **blokovat
-signály**, jinak smyčka. Chybí-li `// @sheet`, platí dnešní defaulty; první změna řádek
-vytvoří (vzor `// @section … at=`).
+Consequence: toggling a view checkbox / changing scale / fill / gap **writes to the source** (like
+sections/dimensions), and `refreshDrawingViews` reads `// @sheet` and sets the dock controls from it. Beware of
+feedback: **block signals** when setting controls from the source, otherwise a loop. Without `// @sheet` the
+defaults apply; the first change creates the line (pattern `// @section … at=`).
 
-### 13C — neblokující přestavba pixmap (staví na 13A, po 13B)  ✅ HOTOVO (2026-07-21)
+### 13C — non-blocking pixmap rebuild (builds on 13A, after 13B)  ✅ DONE (2026-07-21)
 
-Zpětná vazba (uživatel, 2026-07-21): „když běží překreslení, nedá se tahat" — jednorázová
-přestavba pixmap (po F5 / doostření zoomu / přepnutí pohledu) běží synchronně na UI vlákně
-a na velkém meshi UI na chvíli zamrzne. Ovládání je jinak „výrazně lepší". Řešení:
-- **Inkrementální render** (jedna dlaždice za cyklus event-loop, `QTimer(0)`), nebo
-- **worker vlákno** (`QImage` v threadu → `QPixmap` na UI po dokončení).
-Během přestavby ukazovat starou (scaled) pixmapu, jak už dělá zoom. Rozhodnuto řešit
-**až po 13B a změřit** — možná stačí to, co je.
+Feedback (user, 2026-07-21): "while redrawing runs, you cannot drag" — the one-time pixmap rebuild (after F5 /
+zoom sharpening / view switch) runs synchronously on the UI thread and freezes the UI for a while on a large mesh.
+Control is otherwise "much better". Options:
+- **Incremental render** (one tile per event-loop cycle, `QTimer(0)`), or
+- **worker thread** (`QImage` in a thread → `QPixmap` on the UI when done).
+Show the old (scaled) pixmap during the rebuild, as zoom does. Decided to handle it **after 13B and measure** —
+the current state may be enough.
 
-### Pořadí
-Bug (hit-test) ✅ → 13A (vrstvy/pixmapy) ✅ → měření uživatelem ✅ → 13B (rozestupy +
-`// @sheet`) ✅ → 13C (neblokující render) ✅. Celá Fáze 13 hotová 2026-07-21, ověřeno
-headless; čeká na měření uživatele na reálném projektu.
+### Order
+Bug (hit-test) ✅ → 13A (layers/pixmaps) ✅ → user measurement ✅ → 13B (spacing + `// @sheet`) ✅ → 13C
+(non-blocking render) ✅. All of Phase 13 done 2026-07-21, verified headless; awaiting the user's measurement on a
+real project.
 
 ---
 
-## Fáze 14 — `bend()`: ohyb geometrie (flex PCB)  ✅ HOTOVO (2026-07-23)
+## Phase 14 — `bend()`: bending geometry (flex PCB)  ✅ DONE (2026-07-23)
 
-### Motivace
+### Motivation
 
-Uživatel má STL flexibilního PCB, které je exportované **ploché**. Do modelu ho
-potřebuje dostat ohnuté. Dnes to nejde nijak: OpenSCAD umí jen afinní
-transformace (`multmatrix`), a knihovní řešení (BOSL2 `skin`/`path_sweep`)
-pracují jen nad geometrií, kterou si samy vygenerují — **importované STL
-deformovat neumí**. Vestavěný uzel pod úrovní meshe to umí.
+The user has an STL of a flexible PCB exported **flat** and needs it bent in the model. Previously impossible:
+OpenSCAD has only affine transformations (`multmatrix`), and library solutions (BOSL2 `skin`/`path_sweep`) work only
+on geometry they generate themselves — **they cannot deform an imported STL**. A builtin node below mesh level can.
 
-### Zvažovaná alternativa (zamítnuto)
+### Considered alternative (rejected)
 
-Původní úvaha byla obecný `deform(from=[…], to=[…])` — dva stejně dlouhé
-seznamy bodů, geometrie uvnitř konvexního obalu se mapuje na obal výstupní.
-Zamítnuto: pro N > 4 bodů afinní mapa neexistuje, takže „lineárně" musí být
-buď po částech lineární (Delaunay tetraedralizace + barycentrické souřadnice),
-nebo klec se zobecněnými barycentrickými souřadnicemi, nebo RBF/TPS — každá
-volba má jiné chování a uživatel by musel trefovat body. Pro reálnou úlohu
-(ohnout flex) je analytický ohyb jednodušší, přesnější a lépe ovladatelný.
+The original idea was a general `deform(from=[…], to=[…])` — two equally long point lists, geometry inside the convex
+hull mapped to the output hull. Rejected: for N > 4 points no affine map exists, so "linear" must be piecewise linear
+(Delaunay tetrahedralization + barycentric coordinates), a cage with generalized barycentric coordinates, or RBF/TPS —
+each behaves differently and the user would have to hit the points right. For the real task (bending a flex) an analytic
+bend is simpler, more accurate and easier to control.
 
-### Zadání (ROZHODNUTO 2026-07-23)
+### Specification (DECIDED 2026-07-23)
 
 ```scad
 bend(at = 10, r = 2, angle = 90, xlim = [undef, 60], ylim = [-6, 6], zlim = [-1, 5])
   children();
 ```
 
-- **Orientace natvrdo**: deska leží v XY podél +X, ohyb kolem osy **Y**,
-  neutrální vlákno **z = 0**, kladný `angle` zakřivuje k **+Z**. Jiná orientace
-  se řeší obalujícím `rotate()`. Volitelná osa **zamítnuta** — měnila by
-  význam `ylim`/`zlim` a byla by matoucí.
-- **`at`** — x dělicí roviny, **`r`** — poloměr neutrálního vlákna (> 0),
-  **`angle`** — úhel ohybu ve stupních (0 = identita).
-- **`xlim`/`ylim`/`zlim`** — nepovinné rozsahy `[lo, hi]`, `undef` na kterékoli
-  pozici = neomezeno. Vrchol musí projít **všemi** zadanými limity, jinak se ho
-  ohyb **vůbec nedotkne** (identita). Limity se vyhodnocují ve **vstupních**
-  (tj. aktuálních, už možná ohnutých) souřadnicích.
-- **`$fa`/`$fs`/`$fn`** řídí počet segmentů oblouku přes `CurveDiscretizer`
-  (stejná sémantika jako u `cylinder`).
-  ⚠️ **Pozor na default `$fs = 2`**: u malých poloměrů je to vazbová podmínka
-  a ohyb vyjde hrubý — `r=2, angle=90` dá s defaulty jen 2 segmenty a `$fa` na
-  tom nic nezmění (min() vybere hrubší z obou, přesně jako u `cylinder`).
-  Změřeno na desce 30×10×0.4: defaulty 84 trojúhelníků, `$fs=0.2` i `$fn=32`
-  444. Pro reálný flex tedy nastavovat `$fn` nebo `$fs`.
+- **Hardwired orientation**: the board lies in XY along +X, bends around the **Y** axis, neutral fiber **z = 0**,
+  positive `angle` curves towards **+Z**. Other orientations by a wrapping `rotate()`. A selectable axis was
+  **rejected** — it would change the meaning of `ylim`/`zlim` and be confusing.
+- **`at`** — x of the dividing plane, **`r`** — neutral fiber radius (> 0), **`angle`** — bend angle in degrees (0 =
+  identity).
+- **`xlim`/`ylim`/`zlim`** — optional ranges `[lo, hi]`, `undef` in either position = unbounded. A vertex must pass
+  **all** given limits, otherwise the bend **does not touch it at all** (identity). Limits are evaluated in **input**
+  (i.e. current, possibly already bent) coordinates.
+- **`$fa`/`$fs`/`$fn`** control the number of arc segments via `CurveDiscretizer` (same semantics as `cylinder`).
+  ⚠️ **Beware the default `$fs = 2`**: for small radii it is the binding condition and the bend comes out coarse —
+  `r=2, angle=90` gives only 2 segments with defaults and `$fa` changes nothing (min() picks the coarser of the two,
+  exactly as in `cylinder`). Measured on a 30×10×0.4 board: defaults 84 triangles, `$fs=0.2` and `$fn=32` both 444. For
+  a real flex set `$fn` or `$fs`.
 
-### Mapa (jedna formule, C1 spojitá)
+### Map (single formula, C1 continuous)
 
-`Θ` = `angle` v radiánech, `R = sign(Θ)·r`, `L = r·|Θ|`, střed `C = (at, 0, R)`.
+`Θ` = `angle` in radians, `R = sign(Θ)·r`, `L = r·|Θ|`, center `C = (at, 0, R)`.
 
 ```
 u = x - at
-u ≤ 0  → θ = 0,    s = u        (pevná část, identita)
-u ≥ L  → θ = Θ,    s = u - L    (tuhá zóna za obloukem)
-jinak  → θ = u/R,  s = 0        (oblouk)
+u ≤ 0  → θ = 0,    s = u        (fixed part, identity)
+u ≥ L  → θ = Θ,    s = u - L    (rigid zone behind the arc)
+else   → θ = u/R,  s = 0        (arc)
 
 bent = C + Ry(-θ) · (s, y, z - R)
 ```
 
-Ověření: pro `u ≤ 0` vyjde přesně `(x,y,z)`; pro `u = L` se obě větve
-shodují. Vlákna nad neutrální rovinou se natahují, pod ní stlačují — to je
-fyzikálně správné chování flexu a uživatel to tak chce.
+Check: for `u ≤ 0` it gives exactly `(x,y,z)`; at `u = L` both branches agree. Fibers above the neutral plane stretch,
+below it compress — physically correct flex behavior, as the user wants.
 
-Koncový rámec oblouku je `translate([at + r·sin(angle), 0, r - r·cos(angle)])
-rotate([0, -angle, 0])` — jeho inverze slouží uživateli ke srovnání výsledku
-zpět do XY před dalším ohybem.
+The end frame of the arc is `translate([at + r·sin(angle), 0, r - r·cos(angle)]) rotate([0, -angle, 0])` — the user
+applies its inverse to bring the result back to XY before the next bend.
 
-### Řetězení (model uživatele)
+### Chaining (the user's model)
 
-Uživatel **nezanořuje bendy přímo do sebe**; mezi ně vkládá `rotate`/`translate`,
-aby další ohýbaná část zase ležela v XY:
+The user **does not nest bends directly**; `rotate`/`translate` go in between so that the next bent part lies in XY
+again:
 
 ```scad
-bend(…)                      // 3. ohyb
-  rotate(…) translate(…)     // srovnat do XY
-    bend(…)                  // 2. ohyb
+bend(…)                      // 3rd bend
+  rotate(…) translate(…)     // back to XY
+    bend(…)                  // 2nd bend
       rotate(…) translate(…)
-        bend(…)              // 1. ohyb
+        bend(…)              // 1st bend
           import("pcb.stl");
 ```
 
-Důsledek: **`bend` je bezstavový**, pracuje jen v aktuálních souřadnicích,
-nepamatuje si žádnou rozvinutou délku a nezáleží na pořadí zanoření. Limity
-pak řeší reálné situace: `ylim` vybere úzký výběžek, `xlim` shora usekne tuhou
-zónu, `zlim` vyloučí to, co předchozí ohyby už vyzvedly do výšky a co náhodou
-zasahuje do X-rozsahu aktuálního ohybu.
+Consequence: **`bend` is stateless**, works only in current coordinates, remembers no developed length and does not
+depend on nesting order. Limits then solve real situations: `ylim` selects a narrow tab, `xlim` cuts off the rigid zone
+from above, `zlim` excludes what previous bends already lifted and what happens to reach into the X range of the current
+bend.
 
-### Diskretizace
+### Discretization
 
-Ploché STL má obdélník ze dvou trojúhelníků — bez dělení by se ohyb neprojevil.
-Řezné roviny (Sutherland–Hodgman na trojúhelnících, půlky se vějířovitě
-triangulují):
+A flat STL has a rectangle made of two triangles — without splitting the bend would not show. Cutting planes
+(Sutherland–Hodgman on triangles, halves fan-triangulated):
 
-1. **roviny masky** (`xlim`/`ylim`/`zlim`, jen konečné meze) — na všechny
-   trojúhelníky; díky tomu je případná trhlina **čistý otvor s rovnou hranou**
-   místo natažené blány,
-2. **roviny pásma** `x = at + k·L/N`, `k = 0…N` (`N` z `CurveDiscretizer`) —
-   jen na trojúhelníky, které mají aspoň jeden vrchol uvnitř masky.
+1. **mask planes** (`xlim`/`ylim`/`zlim`, finite limits only) — on all triangles; so a possible tear is a **clean opening
+   with a straight edge** instead of a stretched membrane,
+2. **band planes** `x = at + k·L/N`, `k = 0…N` (`N` from `CurveDiscretizer`) — only on triangles with at least one vertex
+   inside the mask.
 
-Trojúhelníky, které rovinu neprotínají, projdou beze změny → dělení je
-automaticky lokální, mimo pásmo nic nepřibude.
+Triangles not crossing a plane pass unchanged → splitting is automatically local, nothing is added outside the band.
 
-Dělicí bod se počítá z **kanonicky uspořádané** dvojice vrcholů (lexikograficky),
-aby dva sousední trojúhelníky sdílející hranu dostaly bit-identický bod a
-`PolySetBuilder` (Reindexer) je spojil → mesh zůstane manifold.
+The split point is computed from a **canonically ordered** vertex pair (lexicographically) so that two adjacent triangles
+sharing an edge get a bit-identical point and `PolySetBuilder` (Reindexer) merges them → the mesh stays manifold.
 
-Barvy facy (`color_indices`/`colors`) se při dělení dědí.
+Face colors (`color_indices`/`colors`) are inherited when splitting.
 
-### Kontroly
+### Checks
 
-- **Trhliny**: hrana, jejíž jeden vrchol projde maskou a druhý ne, **a zároveň**
-  se ten průchozí vrchol reálně posune (v oblasti `x < at` je mapa identita, ty
-  hrany se nepočítají). Hlásí se **Warning**, ne Error — roztržený model může
-  být záměr a tvrdá chyba by byla otravná; ale mlčet nelze, protože nemanifoldní
-  mesh položí následné booleany v Manifoldu s nesrozumitelnou chybou jinde.
+- **Tears**: an edge with one vertex passing the mask and the other not, **where also** the passing vertex really moves
+  (in the `x < at` region the map is identity, those edges do not count). Reported as **Warning**, not Error — a torn
+  model may be intended and a hard error would be annoying; but silence is not an option, because a non-manifold mesh
+  makes later booleans in Manifold fail with an unintelligible error elsewhere.
   ```
   WARNING: bend(): region boundary cuts through material (247 edges, max gap 3.8)
   ```
-- **Minimální poloměr ohybu**: `r ≤ max(z)` na vnitřní straně → mapa se převrátí
-  a mesh se sám prosekne. Warning, fyzikálně = „minimum bend radius" flexu.
-- `r ≤ 0` → Error, prázdná geometrie. `angle == 0` → identita bez dělení.
-- 2D děti → Warning „bend() requires 3D geometry", děti projdou beze změny.
+- **Minimum bend radius**: `r ≤ max(z)` on the inner side → the map flips and the mesh self-intersects. Warning,
+  physically = the flex's "minimum bend radius".
+- `r ≤ 0` → Error, empty geometry. `angle == 0` → identity without splitting.
+- 2D children → Warning "bend() requires 3D geometry", children pass unchanged.
 
-### Zapojení do enginu
+### Engine integration
 
-- `GeometryEvaluator::visit(BendNode)` podle vzoru `visit(RenderNode)`
-  (`GeometryEvaluator.cc:637`): `applyToChildren(UNION)` →
-  `PolySetUtils::getGeometryAsPolySet()` → `bendPolySet()`.
-- `CSGTreeEvaluator::visit(BendNode)` podle vzoru `visit(RenderNode)`
-  (`CSGTreeEvaluator.cc:302`): nelineární mapa se do CSG stromu nevejde
-  (`CSGLeaf` nese 4×4 matici), takže se podstrom **zmaterializuje jako jeden
-  leaf** — `bend()` se v F5 chová jako `render()`.
-  **Cena je u cílového případu nulová**: dítě je jediný `import()`, tedy už
-  hotový PolySet, žádné booleany se nedělají.
+- `GeometryEvaluator::visit(BendNode)` following `visit(RenderNode)` (`GeometryEvaluator.cc:644`):
+  `applyToChildren(UNION)` → `PolySetUtils::getGeometryAsPolySet()` → `bendPolySet()`.
+- `CSGTreeEvaluator::visit(BendNode)` following `visit(RenderNode)` (`CSGTreeEvaluator.cc:359`): a nonlinear map does not
+  fit the CSG tree (`CSGLeaf` carries a 4×4 matrix), so the subtree is **materialized as one leaf** — in F5 `bend()`
+  behaves like `render()`. **In the target case the cost is zero**: the child is a single `import()`, i.e. a ready
+  PolySet, no booleans.
 
-### Kroky implementace
+### Implementation steps
 
-1. `src/core/BendNode.{h,cc}` — uzel, `toString()` (musí vypsat `at/r/angle` i
-   limity, jinak by se dva různé ohyby srazily v `GeometryCache`),
-   `register_builtin_bend()` podle vzoru `color()`.
-2. Zapojení: `NodeVisitor.h`, `Builtins.cc`, `node_clone.cc`, `CMakeLists.txt`.
-3. `src/geometry/bend.{h,cc}` — řezání rovinou, mapa, statistika trhlin.
+1. `src/core/BendNode.{h,cc}` — node, `toString()` (must print `at/r/angle` and the limits, otherwise two different bends
+   collide in `GeometryCache`), `register_builtin_bend()` following `color()`.
+2. Hookup: `NodeVisitor.h`, `Builtins.cc`, `node_clone.cc`, `CMakeLists.txt`.
+3. `src/geometry/bend.{h,cc}` — plane cutting, map, tear statistics.
 4. `GeometryEvaluator` + `CSGTreeEvaluator`.
-5. Testy.
+5. Tests.
 
-### Testy  ✅ 23 testů, všechny zelené
+### Tests  ✅ 23 tests, all green
 
-- `tests/data/scad/misc/bend-node.scad` → `dump-bend-node`/`echo-bend-node`:
-  dump nese všechny parametry včetně limitů a `$fn/$fa/$fs` (nutné kvůli
-  `GeometryCache`), echo chytá varování pro vadný a prázdný rozsah.
-- `tests/data/scad/3D/features/bend-tests.scad` — auto-globnuto do
-  `dump`/`render-{cgal,manifold}`/`preview-*`/`throwntogether-*`/`render-csg-cgal`
-  (5 případů: 90°, záporný úhel, `ylim` na jednom ze dvou výběžků, řetězení,
-  `angle=0`). Zlaté PNG ověřeny okem.
-- `tests/data/scad/stl/bend-export.scad` v `EXPORT_STL_TEST_FILES` → `export-stl`,
-  `-stdout`, `-manifold`, `export-binstl`, `-stdout`. **Oba backendy dávají
-  bajtově identický výstup**, takže sdílený zlatý soubor drží.
-- `src/geometry/bend_test.cc` (8 Catch2 testů): identita pro `angle=0`, bbox a
-  vodotěsnost po ohybu, lokálnost dělení (deska 30 a 60 dá stejný počet
-  trojúhelníků), maska mimo materiál = identita, detekce i nedetekce trhliny,
-  příznak minimálního poloměru, záporný úhel.
-  Glob v `CMakeLists.txt` bere jen `src/utils/*_test.cc`, proto je soubor
-  přidaný **explicitně** přes `list(APPEND TEST_SOURCES …)` — širší glob by
-  vtáhl i mrtvý `src/geometry/linear_extrude_test.cc`.
+- `tests/data/scad/misc/bend-node.scad` → `dump-bend-node`/`echo-bend-node`: the dump carries all parameters including
+  limits and `$fn/$fa/$fs` (needed for `GeometryCache`), echo catches warnings for an invalid and an empty range.
+- `tests/data/scad/3D/features/bend-tests.scad` — auto-globbed into
+  `dump`/`render-{cgal,manifold}`/`preview-*`/`throwntogether-*`/`render-csg-cgal` (5 cases: 90°, negative angle, `ylim`
+  on one of two tabs, chaining, `angle=0`). Golden PNGs checked by eye.
+- `tests/data/scad/stl/bend-export.scad` in `EXPORT_STL_TEST_FILES` → `export-stl`, `-stdout`, `-manifold`,
+  `export-binstl`, `-stdout`. **Both backends give byte-identical output**, so the shared golden file holds.
+- `src/geometry/bend_test.cc` (8 Catch2 tests): identity for `angle=0`, bbox and watertightness after bending, locality
+  of splitting (a 30 and a 60 board give the same triangle count), mask outside material = identity, tear detected and
+  not detected, minimum radius flag, negative angle. The `CMakeLists.txt` glob takes only `src/utils/*_test.cc`, so the
+  file is added **explicitly** with `list(APPEND TEST_SOURCES …)` — a wider glob would pull in the dead
+  `src/geometry/linear_extrude_test.cc`.
 
-### Co odhalily testy
+### What the tests revealed
 
-Unit test „maska mimo materiál" našel reálnou chybu: v pevné části (`u ≤ 0`)
-mapa počítala `at + (x - at)`, což se v plovoucí čárce **nevrací bit po bitu**.
-Vrchol na hranici masky pak dostal o jeden ulp jinou souřadnici než jeho soused
-z nemaskované strany, `Reindexer` je nespojil a mesh se tiše otevřel — a to bez
-varování, protože posun ~1e-16 je pod prahem detekce trhlin. Opraveno: pro
-`u ≤ 0` se vrací vstupní bod beze změny.
+The "mask outside material" unit test found a real bug: in the fixed part (`u ≤ 0`) the map computed `at + (x - at)`,
+which in floating point does **not return bit for bit**. A vertex on the mask boundary then differed by one ulp from its
+neighbor on the unmasked side, `Reindexer` did not merge them and the mesh silently opened — without a warning, since a
+~1e-16 shift is below the tear threshold. Fixed: for `u ≤ 0` the input point is returned unchanged.
 
-### Regrese
+### Regression
 
-Celá sada `xvfb-run ctest -j6`: 5 selhání, všechna z hrstky známých flaky
-image testů pod llvmpipe (viz Fáze 0) — v `-j1` projdou 100 %. Nic navíc.
+Whole suite `xvfb-run ctest -j6`: 5 failures, all from the handful of known flaky image tests under llvmpipe (Phase 0) —
+100 % pass with `-j1`. Nothing new.
 
 ---
 
-### 14B — klasifikace zbytku podle souvislosti  ✅ HOTOVO (2026-07-23)
+### 14B — classifying the rest by connectivity  ✅ DONE (2026-07-23)
 
-**Problém, který 14A neuměla.** Maska říká „co se ohýbá", a všechno ostatní
-zamrzne. Jenže typický flex je **úzké žebro mezi dvěma širokými plochami**:
-maskou `ylim` vybereš šířku žebra, čímž z masky vypadne i široká plocha na
-druhém konci, která je fyzicky připojená k ohýbanému konci a musí odjet s ním.
-Ve 14A zůstala stát a deska se roztrhla.
+**The problem 14A could not solve.** The mask says "what bends", and everything else freezes. But a typical flex is a
+**narrow rib between two wide plates**: masking the rib width with `ylim` also drops the wide plate at the other end from
+the mask, although it is physically attached to the bent end and must move with it. In 14A it stayed put and the board
+tore.
 
-**Zamítnuto: ruční `carry_*` oblasti.** Byly by to tři parametry navíc a
-uživatel by musel oblast trefovat. Nápad uživatele (2026-07-23) je lepší.
+**Rejected: manual `carry_*` regions.** Three more parameters, and the user would have to hit the region right. The user's
+idea (2026-07-23) is better.
 
-**Zvolené řešení — souvislost meshe.** Žádný nový parametr:
+**Chosen — mesh connectivity.** No new parameter:
 
-1. Trojúhelníky **uvnitř masky** dostanou štítek podle `x`: `fixed` (`x < at`),
-   `arc`, `carried` (`x > at+L`).
-2. Trojúhelníky **mimo masku** se flood-fillem přes **sdílené hrany** (ne přes
-   sdílený vrchol) pospojují do skupin.
-3. Skupina zdědí osud maskovaného materiálu, kterého se dotýká: připojená před
-   dělicí rovinou → stojí, připojená za obloukem → jede tuhým pohybem.
+1. Triangles **inside the mask** get a label by `x`: `fixed` (`x < at`), `arc`, `carried` (`x > at+L`).
+2. Triangles **outside the mask** are flood-filled into groups over **shared edges** (not a shared vertex).
+3. A group inherits the fate of the masked material it touches: attached before the dividing plane → stays, attached
+   behind the arc → moves rigidly.
 
-Tuhý pohyb je `BendMap::rigid()` — **záměrně tentýž výraz** jako větev `u ≥ L`
-v `operator()`, takže vezený materiál a ohnutý konec se napojí bit po bitu a
-šev nevzniká. To je hlavní důvod, proč je celé to schéma použitelné: carry
-oblast se nemusí trefovat přesně.
+The rigid motion is `BendMap::rigid()` — **deliberately the same expression** as the `u ≥ L` branch of `operator()`, so
+carried material and the bent end join bit for bit and there is no seam. That is the main reason the whole scheme is
+usable: the carry region need not be hit exactly.
 
-**Tři patologie, každá se hlásí:**
+**Pathologies, each reported:**
 
-| případ | chování |
+| case | behavior |
 |---|---|
-| skupina se dotýká **fixed i carried** (most kolem ohybu) | žádný tuhý pohyb nesedí → zamrazit + Warning |
-| skupina visí na **oblouku** | utrhne se → Warning |
-| skupina se nedotýká **ničeho** (samostatná skořepina — součástka, co na desce jen leží) | posoudit podle **vlastní polohy**: celá za pásmem → jede, jinak stojí |
-| nespojená skupina leží **napříč** ohybem | tatáž nejednoznačnost jako most → zamrazit + počítá se do `conflict` |
+| group touches **both fixed and carried** (a bridge around the bend) | no rigid motion fits → freeze + Warning |
+| group hangs on the **arc** | it tears off → Warning |
+| group touches **nothing** (separate shell — a component just lying on the board) | judged by its **own position**: entirely behind the band → moves, else stays |
+| disconnected group lies **across** the bend | same ambiguity as a bridge → freeze + counted in `conflict` |
 
-Plus vždy jednořádkové shrnutí (`message_group::NONE`), ať je vidět, co se
-stalo: `bend(): 4 part(s) outside the bend region: 2 fixed, 2 carried along
-(0 of them connected to nothing, placed by position)`. `fixed + carried` vždy
-dá dohromady `groups`; `conflict`/`on_arc`/`isolated` jsou ortogonální poznámky.
+Plus always a one-line summary (`message_group::NONE`) showing what happened: `bend(): 4 part(s) outside the bend region:
+2 fixed, 2 carried along (0 of them connected to nothing, placed by position)`. `fixed + carried` always equals `groups`;
+`conflict`/`on_arc`/`isolated` are orthogonal notes.
 
-**Robustnost.** Graf souvislosti stojí nad **svařenými** pozicemi
-(`Grid3d<int>(GRID_FINE)`, kontroluje i sousední buňky), takže vlásečnicové
-trhlinky z konverze STEPu mesh nerozpadnou. Výstupní geometrie se svařováním
-nemění, používá se jen ke klasifikaci. Ověřeno, že `import_stl.cc` staví mesh
-přes `PolySetBuilder`/`Reindexer`, tj. **importované STL má vrcholy sjednocené**
-(round-trip: kvádr = 12 trojúhelníků nad 8 vrcholy, 0 nespárovaných půlhran).
+**Robustness.** The connectivity graph is built on **welded** positions (`Grid3d<int>(GRID_FINE)`, also checks neighboring
+cells), so hairline cracks from a STEP conversion do not split the mesh. Welding does not change output geometry, only
+classification. Verified that `import_stl.cc` builds the mesh through `PolySetBuilder`/`Reindexer`, i.e. **an imported STL
+has unified vertices** (round trip: block = 12 triangles over 8 vertices, 0 unpaired half-edges).
 
-**Pořadí kroků (důležité).** Klasifikace běží **po** řezech maskou, ale **před**
-řezy pásma. Kdyby se pásmo řezalo dřív, vznikly by na hranici masky T-junctions
-(ohýbaný trojúhelník rozříznut, jeho nemaskovaný soused ne) a hrana by v grafu
-zmizela → skupina by se špatně naseedovala. Detekce trhlin běží na stejném
-edge-mapu a je nově třístavová.
+**Step order (important).** Classification runs **after** mask cuts but **before** band cuts. If the band were cut first,
+T-junctions would appear at the mask boundary (the bent triangle split, its unmasked neighbor not) and the edge would
+vanish from the graph → wrong seeding of the group. Tear detection uses the same edge map and is now three-state.
 
-**Co to nenahrazuje.** `zlim` zůstává. Maska rozhoduje, co se **deformuje**;
-souvislost rozhoduje, co se stane se **zbytkem**. Výběžek vyzvednutý předchozím
-ohybem leží prostorově uvnitř maskovacího kvádru, takže bez `zlim` by se pořád
-deformoval.
+**What it does not replace.** `zlim` stays. The mask decides what is **deformed**; connectivity decides what happens to the
+**rest**. A tab lifted by a previous bend lies spatially inside the mask box, so without `zlim` it would still be deformed.
 
-**Výkon.** Analýza souvislosti nestojí nic měřitelného: deska se 149 004 facy
-(`import` STL) trvá **1,55 s s maskou i bez ní** — čas žere import, tesselace a
-export, ne ohyb. Není důvod ji dělat volitelnou.
+**Performance.** Connectivity analysis costs nothing measurable: a board with 149,004 faces (`import` STL) takes **1.55 s
+with or without a mask** — time goes to import, tessellation and export, not the bend. No reason to make it optional.
 
-**Testy:** +3 unit testy (žebro mezi dvěma plochami: 4 skupiny, 2 stojí, 2 jedou,
-0 trhlin, vodotěsné; most přes ohyb: 2 konflikty; nespojená skořepina před
-pásmem / za pásmem / napříč) — celkem 11 unit testů, 51 assertions. Do
-`bend-tests.scad` přibyl šestý případ (žebro) a zlaté PNG jsou přegenerované
-a ověřené okem. Pomocník `makePlate()` v testu staví plát na **sdílené mřížce
-vrcholů** — kvádry poskládané vedle sebe nejsou hranově spojené a testovaly by
-nesmysl.
+**Tests:** +3 unit tests (rib between two plates: 4 groups, 2 stay, 2 move, 0 tears, watertight; bridge across the bend: 2
+conflicts; disconnected shell before / behind / across the band) — 11 unit tests in total, 51 assertions. A sixth case
+(rib) added to `bend-tests.scad`, golden PNGs regenerated and checked by eye. The test helper `makePlate()` builds the
+plate on a **shared vertex grid** — blocks placed side by side are not edge-connected and would test nonsense.
 
-**Regrese.** Celá sada `-j6`: 1 selhání (`render-dxf_text-metrics`), sériově
-projde — opět jen llvmpipe flakyness, a jiný test než minule.
+**Regression.** Whole suite `-j6`: 1 failure (`render-dxf_text-metrics`), passes serially — again just llvmpipe flakiness,
+and a different test than last time.
 
 ---
 
-### 14C — `glue`: soudržnost přes mezeru (nespojité importované STL)  ✅ HOTOVO (2026-08-18)
+### 14C — `glue`: cohesion across a gap (disconnected imported STL)  ✅ DONE (2026-08-18)
 
-**Problém.** 14B rozhoduje o osudu materiálu mimo masku podle **souvislosti
-meshe** — flood-fill přes sdílené hrany, svařené `Grid3d(GRID_FINE)`, tj.
-tolerance ~1e-6 mm. Reálné importované STL ale často spojité **není**: součástky
-jsou samostatné shelly, které na desce jen stojí, a konverze z jiného formátu
-umí těleso rozpadnout na kusy, které se dotýkají, ale nesdílí jediný vrchol.
-Takový kus dnes vyjde jako `groups_isolated`, rozhodne se podle **vlastní
-x-polohy**, a když leží napříč pásmem, zamrzne — zatímco deska pod ním odjede.
-Model se rozjede.
+**Problem.** 14B decides the fate of material outside the mask by **mesh connectivity** — flood fill over shared edges,
+welded by `Grid3d(GRID_FINE)`, i.e. ~1e-6 mm tolerance. But real imported STLs are often **not** connected: components are
+separate shells that only stand on the board, and format conversion can split a body into pieces that touch but share no
+vertex. Such a piece ends up in `groups_isolated`, is decided by its **own x position**, and freezes when it lies across
+the band — while the board under it moves away. The model falls apart.
 
-**Zamítnuto: zespojitit mesh (svařit / doplnit mostíky / union).** Neřešilo by
-to nic navíc — po spojení by flood-fill kusy stejně jen sloučil do jedné skupiny,
-což je přesně výsledek, který dá proximita. Zato by to stálo mnohem víc:
-u překrývajících se shellů je „zespojitit" booleovský union (nad ~150k facy
-s koplanárními plochami z cizího STL řádově minuty a časté selhání na
-self-intersections), u shellů s mezerou by šlo o **generování nové geometrie**
-(kudy mostík vede? jaký průřez?), která by se do exportu dostala jako materiál,
-co tam fyzicky není, a při ohybu by se sama deformovala. Hlavně by to porušilo
-vlastnost, na které 14B stojí: **svařování slouží jen ke klasifikaci, výstupní
-mesh se nemění o jediný vrchol.** Kdo union opravdu chce, ať ho udělá mimo
-`bend()` — je to ortogonální operace.
+**Rejected: make the mesh connected (weld / add bridges / union).** It would solve nothing extra — after joining, flood
+fill would merge the pieces into one group, exactly what proximity gives. But it would cost much more: for overlapping
+shells "connecting" means a boolean union (over ~150k faces with coplanar faces from a foreign STL, on the order of minutes
+and frequent failures on self-intersections); for shells with a gap it means **generating new geometry** (where does the
+bridge go? what cross-section?) that would reach the export as material that physically is not there and would itself deform
+in the bend. Above all it would break the property 14B stands on: **welding is only for classification, the output mesh does
+not change by a single vertex.** Whoever really wants a union can do it outside `bend()` — it is orthogonal.
 
-**Zvolené řešení — proximita jako druhá relace soudržnosti.** Nový nepovinný
-parametr:
+**Chosen — proximity as a second cohesion relation.** New optional parameter:
 
 ```scad
 bend(at = 10, r = 2, angle = 90, ylim = [-6, 6], glue = 0.1) import("pcb.stl");
 ```
 
-- `glue` = vůle v jednotkách modelu; **default 0 = přesně dnešní chování**
-  (nulová regrese, stávající zlaté soubory drží).
-- Metrika **vrchol vs. trojúhelník**: kusy patří k sobě, když některý vrchol
-  jednoho leží blíž než `glue` k trojúhelníku druhého. Vrchol-vrchol by
-  nestačilo — typický případ je součástka stojící uprostřed velkého trojúhelníku
-  desky, kde nejbližší vrchol desky je v rohu, metry daleko.
-- Proximita plní **tytéž** `TOUCH_FIXED/ARC/CARRIED` bity a `unite()` skupin jako
-  dnešní hranová relace, takže veškerá logika 14B (dědění osudu, konflikty,
-  izolované kusy) platí beze změny.
-- **Konflikt řeší stejně jako dnes**: kus blízko stojící i cestující strany =
-  most přes ohyb, žádný tuhý pohyb nesedí → zamrazit + Warning. Nedělá se
-  „bližší strana vyhraje", protože by to tiše zakrylo reálný problém.
-- Trhliny se dál počítají **jen na hranách** (`findTears`). Kusy spojené
-  proximitou nejsou sdílenou hranou spojené, takže se „neroztrhnou" — jen se
-  rozjedou, a tomu právě `glue` předchází.
+- `glue` = tolerance in model units; **default 0 = exactly the previous behavior** (zero regression, existing golden files
+  hold).
+- **Vertex vs. triangle** metric: pieces belong together when some vertex of one is closer than `glue` to a triangle of the
+  other. Vertex-vertex would not suffice — typically a component stands in the middle of a large board triangle, where the
+  nearest board vertex is in a corner, far away.
+- Proximity sets **the same** `TOUCH_FIXED/ARC/CARRIED` bits and `unite()`s groups like the edge relation, so all 14B logic
+  (inheriting fate, conflicts, isolated pieces) applies unchanged.
+- **Conflicts are handled as before**: a piece close to both the fixed and the moving side = a bridge across the bend, no
+  rigid motion fits → freeze + Warning. No "closer side wins", which would silently hide a real problem.
+- Tears are still counted **on edges only** (`findTears`). Pieces joined by proximity share no edge, so they do not "tear" —
+  they would only drift apart, which `glue` prevents.
 
-**Klasifikace poběží vždy**, i bez masky (dnes ji `if (params.hasMask())`
-přeskočí). Ověřeno, že je to bezpečné: bez masky vyjde `inRegion[i] = true` pro
-všechno, takže nevznikne žádná skupina a klasifikace nemá co změnit — přibude
-jen `findTears`, tj. diagnostika navíc, ne jiná geometrie.
+**Classification always runs**, even without a mask (`if (params.hasMask())` used to skip it). Verified safe: without a mask
+`inRegion[i] = true` for everything, so no group arises and classification has nothing to change — only `findTears` is
+added, i.e. extra diagnostics, not different geometry.
 
-**Prostorový index.** Vrcholy do uniform gridu s buňkou `h = max(glue, medián
-délky hrany)`; pro každý trojúhelník se projdou buňky protínající jeho o `glue`
-nafouklý bbox a spočítá se přesná vzdálenost bod–trojúhelník. Buňka odvozená od
-velikosti trojúhelníků, ne od `glue`, je podstatná: s buňkou `glue` by deska
-100×100 mm a `glue = 0.01` znamenala 10^8 buněk. Při `glue = 0` se celý krok
-přeskočí, takže dnešní modely neplatí nic.
+**Spatial index.** Vertices go into a uniform grid with cell `h = max(glue, median edge length)`; for each triangle, cells
+intersecting its bbox inflated by `glue` are visited and the exact point–triangle distance computed. Deriving the cell from
+triangle size, not `glue`, is essential: with a `glue`-sized cell a 100×100 mm board and `glue = 0.01` would mean 10^8
+cells. With `glue = 0` the whole step is skipped, so existing models pay nothing.
 
-**Pozn. k pořadí.** Proximita běží na stejném místě jako hranový flood-fill —
-tedy **po** řezech maskou a **před** řezy pásma (viz 14B, jinak T-junctions).
+**Order note.** Proximity runs where the edge flood fill does — **after** mask cuts and **before** band cuts (see 14B,
+otherwise T-junctions).
 
-### Co odhalila implementace
+### What the implementation revealed
 
-**Kontaktní bod, ne centroid.** Unit test „vertex against face" (deska jako
-jediný `cube`, tj. horní stěna ze dvou obřích trojúhelníků) odhalil, že
-`touchOf` rozhoduje z **centroidu** region-trojúhelníku — a protože klasifikace
-běží *před* řezy pásma, jeden facet může přesahovat celý oblouk. Součástka
-stojící uprostřed takového facetu pak zdědila `TOUCH_FIXED` z jedné poloviny a
-`TOUCH_CARRIED` z druhé → falešný konflikt a zamrznutí. Proximita proto zónu
-bere z **x kontaktního bodu** (`touchAt(x)`), ne z celého trojúhelníku. Hranová
-cesta centroid dál používá; u sdílené hrany je nepřesnost menší (soused je vždy
-přímo vedle), ale je to tentýž latentní problém — viz „Známé zbytky" níže.
+**Contact point, not centroid.** The "vertex against face" unit test (board as a single `cube`, top face of two huge
+triangles) revealed that `touchOf` decides by the region triangle's **centroid** — and because classification runs *before*
+band cuts, one facet can span the whole arc. A component in the middle of such a facet then inherited `TOUCH_FIXED` from one
+half and `TOUCH_CARRIED` from the other → false conflict and freeze. Proximity therefore takes the zone from the **x of the
+contact point** (`touchAt(x)`), not the whole triangle. The edge path still uses the centroid; with a shared edge the
+inaccuracy is smaller (the neighbor is always right next to it), but it is the same latent problem — see "Known leftovers".
 
-**Prostorový index musí vynechat region×region.** První verze indexovala všechny
-vrcholy a testovala každý trojúhelník proti všem — jenže drtivá většina dvojic
-je „deska proti desce", tedy oba v regionu, a ty se stejně zahodí. Index se
-proto staví dvakrát (všechno / jen mimo region) a trojúhelník **uvnitř** regionu
-se dotazuje jen na ten druhý. Měřeno na 83 084 trojúhelnících: `glue = 0`
-0,72 s, `glue = 0.2` **1,71 s před** touto úpravou a **1,18 s po ní**. Cena
-proximity je tedy ~0,45 s/83 k trojúhelníků a platí se jen se zapnutým `glue`;
-`glue = 0` přeskočí celý krok a je bit po bitu jako dřív.
+**The spatial index must skip region×region.** The first version indexed all vertices and tested every triangle against all
+— but the vast majority of pairs are "board against board", both in the region, and are discarded anyway. So the index is
+built twice (everything / outside the region only) and a triangle **inside** the region queries only the second. Measured on
+83,084 triangles: `glue = 0` 0.72 s, `glue = 0.2` **1.71 s before** this change and **1.18 s after**. So proximity costs
+~0.45 s / 83k triangles and only with `glue` on; `glue = 0` skips the step and is bit for bit as before.
 
-### Testy  ✅
+### Tests  ✅
 
-- `src/geometry/bend_test.cc`: +5 testů (16 celkem, 76 assertions) — součástka
-  ležící na desce napříč koncem oblouku (bez glue zamrzne, s glue jede a hlásí
-  `on_arc`), měření vrchol×plocha na desce ze dvou obřích trojúhelníků, dva
-  shelly jednoho dílu s vlásečnicovou mezerou, most přes ohyb (konflikt zůstává),
-  a že `glue` nedosáhne dál, než smí (mezera 0,5 vs. `glue = 0.2`).
-- `tests/data/scad/misc/bend-node.scad`: `glue` v dumpu jen když je v použití
-  + varování pro záporné `glue`.
-- `tests/data/scad/3D/features/bend-glue-tests.scad` (**nový soubor**, aby se
-  nemusela přegenerovat zlatá PNG stávajícího `bend-tests`) — 4 případy,
-  auto-globnuto do `dump`/`render-*`/`preview-*`/`throwntogether-*`/
-  `render-csg-cgal`.
-- Ověřeno naživo: bez `glue` bbox končí na x = 24 (součástka leží na místě),
-  s `glue = 0.2` na x = 17 (odjela s deskou).
-- Plná `xvfb-run ctest -j6`: 7 selhání, všechna sériově projdou = známá llvmpipe
-  flakyness, žádné se netýká `bend`. Unit testy 292 assertions / 33 testů.
+- `src/geometry/bend_test.cc`: +5 tests (16 total, 76 assertions) — a component lying on the board across the arc end
+  (freezes without glue, moves with glue and reports `on_arc`), vertex×face measurement on a board of two huge triangles,
+  two shells of one part with a hairline gap, a bridge across the bend (conflict stays), and that `glue` does not reach
+  farther than allowed (gap 0.5 vs. `glue = 0.2`).
+- `tests/data/scad/misc/bend-node.scad`: `glue` in the dump only when used + warning for negative `glue`.
+- `tests/data/scad/3D/features/bend-glue-tests.scad` (**new file**, so the golden PNGs of `bend-tests` need no regeneration)
+  — 4 cases, auto-globbed into `dump`/`render-*`/`preview-*`/`throwntogether-*`/`render-csg-cgal`.
+- Verified live: without `glue` the bbox ends at x = 24 (the component stays), with `glue = 0.2` at x = 17 (moved with the
+  board).
+- Full `xvfb-run ctest -j6`: 7 failures, all pass serially = known llvmpipe flakiness, none concerns `bend`. Unit tests 292
+  assertions / 33 tests.
 
-### Známé zbytky (neřešeno v 14C)
+### Known leftovers (not solved in 14C)
 
-- **Hranová cesta pořád rozhoduje z centroidu.** `touchOf` u sdílené hrany může
-  u velmi hrubého meshe ukázat na materiál mimo místo dotyku. Oprava by byla
-  vzít x sdílené hrany; nechalo se být, protože by změnila zlaté soubory 14B
-  a u hranově spojeného meshe je odchylka malá.
-- **Trhliny se počítají jen na hranách.** Kusy držené `glue` nejsou hranově
-  spojené, takže se do `torn_edges` nezapočítají — rozjet se ale nemohou,
-  protože sdílejí zónu.
-- `EPS = 1e-9` je pořád absolutní, ne relativní k velikosti modelu.
+- **The edge path still decides by centroid.** With a very coarse mesh, `touchOf` at a shared edge may point to material
+  away from the contact. The fix would be to take the x of the shared edge; left alone because it would change 14B golden
+  files and the deviation is small for an edge-connected mesh.
+- **Tears are counted on edges only.** Pieces held by `glue` are not edge-connected, so they are not counted in
+  `torn_edges` — but they cannot drift apart because they share a zone.
+- `EPS = 1e-9` is still absolute, not relative to model size.
 
-## Fáze 15 — `view()`: přepínatelné pohledy (stavy modelu) + per-view výkresy/kamery  🔶 naplánováno
+## Phase 15 — `view()`: switchable views (model states) + per-view drawings/cameras  ✅ DONE (2026-07-27)
 
-### Zadání / motivace
-Dnes existuje **právě jedna implicitní scéna** = celý `rootNode`; výkres i
-kamery projektují/renderují celý strom (`MainWindow::refreshDrawingViews`,
-`refreshCameras`). Autor ale potřebuje z **jednoho zdrojáku** ukazovat a měřit
-**různé komponenty a stavy sestavy**: samostatnou součástku s jejími kótami,
-pak přepnout na celek s jinými kótami, případně „složeno / rozloženo". Cíl:
-zavést **pojmenované pohledy**, které jdou přepínat v GUI, a v **headless**
-z nich dávkově generovat PNG (kamery) i technické výkresy.
+### Requirements / motivation
+There was **exactly one implicit scene** = the whole `rootNode`; drawing and cameras project/render the whole tree
+(`MainWindow::refreshDrawingViews`, `refreshCameras`). The author needs to show and measure **different components and
+assembly states** from **one source**: a single part with its dimensions, then the whole with other dimensions, possibly
+"assembled / exploded". Goal: **named views** switchable in the GUI, and **headless** batch generation of PNGs (cameras)
+and technical drawings from them.
 
-### Rozhodnutí (probráno 2026-07-27)
-- **Dvě kolmé osy, ne jeden seznam.** „Pohled" = *co* se zobrazuje (výběr/stav).
-  *Jak* se na to díváš (kamera vs. výkres) zůstává druhá osa → dosavadní dvě
-  okna `CameraViewDock` a `DrawingViewDock` **zůstávají oddělená**, jen reagují
-  na společný přepínač aktivního pohledu. Ke komponentě lze mít 3D i výkres.
-- **Syntaxe = strukturální modul `view("jméno"){ … }`**, ne hromada `if
-  ($view==…)`. Čitelnější a — hlavně — anotace uvnitř bloku k němu **strukturálně
-  patří** (viz scope níže). Prakticky je to cukr: aktivní pohled zapne, ostatní
-  vypne.
-- **Sémantika = re-instanciace, NE filtr viditelnosti.** Neaktivní `view()`
-  vrací prázdnou grupu (jako dnešní markery kamera/řez, viz CLAUDE.md), přepnutí
-  = re-evaluace stromu. **Žádný nový průřezový pojem viditelnosti** v
-  CSG/Geometry/exportu/pickingu/měření — neaktivní blok prostě není ve stromu.
-  (Zavržena tag-varianta „jedna evaluace + filtr" právě kvůli té invazivnosti.)
-- **Zvládá i „jinou polohu/stav", ne jen show/hide.** Komponenta se v každém
-  bloku napíše s vlastní transformací; `dimref()` uvnitř se instanciuje s
-  **maticí toho bloku**, takže kóty sedí per-pohled samy.
+### Decisions (discussed 2026-07-27)
+- **Two orthogonal axes, not one list.** "View" = *what* is shown (selection/state). *How* you look at it (camera vs.
+  drawing) stays a second axis → the two windows `CameraViewDock` and `DrawingViewDock` **stay separate**, just reacting to
+  a common active view selector. A component can have both 3D and a drawing.
+- **Syntax = structural module `view("name"){ … }`**, not a pile of `if ($view==…)`. More readable and — above all —
+  annotations inside the block **structurally belong** to it (see scope below). In practice sugar: turns the active view on,
+  others off.
+- **Semantics = re-instantiation, NOT a visibility filter.** An inactive `view()` returns an empty group (like the
+  camera/section markers, see CLAUDE.md), switching = re-evaluating the tree. **No new cross-cutting visibility concept** in
+  CSG/Geometry/export/picking/measuring — an inactive block simply is not in the tree. (The tag variant "one evaluation +
+  filter" was rejected precisely for that invasiveness.)
+- **Handles "another position/state" too, not just show/hide.** A component is written in each block with its own
+  transformation; a `dimref()` inside is instantiated with **that block's matrix**, so dimensions fit per view by themselves.
 
-### Sémantický model (6 pravidel)
-1. **Geometrie mimo všechny `view()` = společná, vždy viditelná.** Žádný `view()`
-   v modelu → přesně **dnešní chování** (vše vidět, jeden implicitní pohled) →
-   zpětná kompatibilita zdarma.
-2. **Pohledy tvoří strom** (sourozenci = alternativy, děti = zjemnění).
-   **Aktivní = jeden uzel.** Render = **společné + všechny `view()` bloky, které
-   jsou předek-nebo-on-sám aktivního uzlu**; sourozenci a nezvolené větve ne.
-3. **Akumulace dolů** („co je vně, je i uvnitř"): vnější obsah teče do vnitřního
-   pohledu. Př.: `view("assembly"){ housing(); view("exploded") …lid; }` — při
-   aktivním `exploded` je vidět `housing` **i** rozložené `lid`. Opačný směr by
-   ukázal víko ve dvou polohách = nesmysl. **Geometrie i anotace akumulují
-   stejně.**
-4. **Default = root** (jen společné). **Když je root prázdný** (celý model je
-   uvnitř bloků) → auto-posun na **prvního potomka**, jinak root.
-5. **Klikaná kóta/label → dovnitř nejhlubšího aktivního bloku** (před jeho
-   zavírací `}`). Root/žádný pohled → **na konec souboru jako dnes**. Přesun kóty
-   mezi pohledy = přesun jejího `// @dim` řádku.
-6. **Přepínač = strom** (root pojmenovat `(vše)`/`(společné)`). **Skrytý úplně,
-   pokud v modelu není žádný `view()`** → nulová změna UI pro stávající modely.
+### Semantic model (6 rules)
+1. **Geometry outside all `view()`s = common, always visible.** No `view()` in the model → exactly the **previous behavior**
+   (everything visible, one implicit view) → backward compatibility for free.
+2. **Views form a tree** (siblings = alternatives, children = refinement). **Active = one node.** Render = **common + all
+   `view()` blocks that are the active node or its ancestors**; not siblings and unselected branches.
+3. **Accumulation downwards** ("what is outside is also inside"): outer content flows into the inner view. E.g.
+   `view("assembly"){ housing(); view("exploded") …lid; }` — with `exploded` active, both `housing` **and** the exploded
+   `lid` are visible. The opposite direction would show the lid in two positions = nonsense. **Geometry and annotations
+   accumulate the same way.**
+4. **Default = root** (common only). **When the root is empty** (whole model inside blocks) → auto-move to the **first
+   child**, otherwise root.
+5. **A clicked dimension/label → inside the deepest active block** (before its closing `}`). Root/no view → **end of file as
+   before**. Moving a dimension between views = moving its `// @dim` line.
+6. **Selector = tree** (name the root `(all)`/`(common)`). **Completely hidden if the model has no `view()`** → zero UI
+   change for existing models.
 
-### Scope anotací = strukturálně podle obalu (řeší i „třetí otázku")
-Anotace (`// @dim`, `// @sheet`, `// @detail`, `// @label`) se k pohledu vážou
-tím, že jejich **řádek leží uvnitř rozsahu `view()` bloku** — **žádný `view=`
-klíč**. Mechanika: `view("x")` je reálný `ModuleInstantiation` se scopem, z AST
-známe `[firstLine, lastLine]` (po `}`); sběrače/`CommentParser` jen zařadí každou
-anotaci do pohledu, do jehož rozsahu spadá (vnoření → nejhlubší). `// @sheet`
-(dnes **jediný globální**) se tím stává **per-view**. Seznam pohledů + jejich
-anotace se dají získat **jen z parsování zdrojáku** (bez evaluace); geometrii
-konkrétního pohledu až evaluací s daným aktivním pohledem.
+### Annotation scope = structural, by enclosure (also answers the "third question")
+Annotations (`// @dim`, `// @sheet`, `// @detail`, `// @label`) bind to a view because their **line lies inside a `view()`
+block** — **no `view=` key**. Mechanics: `view("x")` is a real `ModuleInstantiation` with a scope, the AST gives `[firstLine,
+lastLine]` (up to `}`); collectors/`CommentParser` just put each annotation into the view whose range contains it (nesting →
+deepest). `// @sheet` (formerly **a single global one**) thus becomes **per-view**. The view list + annotations can be obtained
+**just by parsing the source** (no evaluation); a specific view's geometry only by evaluating with that view active.
 
-> Pozn.: zápis „dovnitř" potřebuje blokovou formu `{ }`. U `view("x") child();`
-> bez závorek není kam vložit → write-back blok **auto-obalí** do `{ }`, nebo si
-> řekneme, že pohled nesoucí anotace musí být blokový.
+> Note: writing "inside" needs the block form `{ }`. For `view("x") child();` without braces there is nowhere to insert →
+> write-back **auto-wraps** the block in `{ }`, or we say a view carrying annotations must be a block.
 
-### Kroky implementace
-- **15A — builtin `view()` marker.** ✅ HOTOVO. `ViewNode` (průhledný kontejner,
-  `src/core/ViewNode.{h,cc}`), registrace v `Builtins.cc`, `$view` default,
-  `NodeVisitor` forward na `AbstractNode`. Neaktivní = 0 dětí = prázdná grupa
-  (žádný speciál v evaluatorech netřeba). **Testy:** `dump/echo-view-node` zelené.
-- **15B — stav „aktivní pohled" + re-instanciace.** ✅ HOTOVO (jádro). `$view`
-  = vektor stringů (zbývající cesta); `view("x")` matchuje `$view[0]`, instanciuje
-  děti s `$view := tail` (control-style builtin, `Children(inst->scope, childCtx)`).
-  Injekce přes `RenderVariables.viewPath`. **Testy:** `dump-view-active` zelený;
-  vnoření + akumulace dolů ověřeny. (Auto-posun na 1. potomka při prázdném rootu =
-  odloženo, kosmetika.)
-- **15C — strom pohledů + přepínač v GUI.** ✅ HOTOVO. `collectViews(SourceFile*)`
-  z **AST** (ne z uzlů → vidí i neaktivní/vnořené a přes `include`). Combo na
-  editor-toolbaru (`setupViewSwitcher`/`refreshViewSwitcher`/`onViewSwitcherChanged`),
-  odsazený strom, skrytý bez `view()`; výběr → `actionRenderPreview()` s aktivní
-  cestou → preview+kamery+výkres se přepočtou. Smoke-test headless (Xvfb) bez
-  pádu; živé kliknutí ověří uživatel. (Formální Qt-Test = odloženo.)
-- **15D — bucketování anotací podle obalu.** ✅ HOTOVO. `src/gui/ViewScope.{h,cc}`
-  (pure, testovatelné): `resolveBlocks` (brace-matching, path-aware přes
-  `getFullpath`), `ownerPath`, `isPrefix`. `refreshDrawingViews`: per-view
-  `// @sheet` (nejhlubší owner-prefix aktivní cesty) + filtr kót/labelů podle
-  owner-prefixu (kvota= dims mají sourceLine -1 → owner root → vždy). **Testy:**
-  `ViewScope_test.cc` (26 assertions) zelené; regrese beze změny. Rozšířit `collectSections/
-  Dimrefs/Cameras` + čtení `// @…` o **zařazení do pohledu podle rozsahu řádků**
-  (nejhlubší obal). `// @sheet` se řeší per-view. Výkres kreslí anotace
-  aktivního pohledu + zděděné od předků. **Testy:** cmdline echo — anotace v
-  bloku patří jen jemu; anotace u předka se dědí do potomka.
-- **15E — write-back dovnitř bloku.** ✅ HOTOVO. `MainWindow::insertAnnotationLine`
-  vloží `// @dim`/`// @label` (a `// @sheet`) **před `}` aktivního bloku**
-  (`ViewScope::insertLine`), s odsazením; root nebo neblokový `view()` → EOF
-  (fallback = původní chování). `onDrawingSheetSettingsChanged` navíc **replace**
-  `// @sheet` vlastněného přesně aktivním pohledem. **Testy:** `ViewScope_test.cc`
-  (insertLine cíluje `}`, single-statement → -1); GUI smoke bez pádu. Živý
-  round-trip ověří uživatel. (Auto-obal jednořádkového `view()` = odloženo,
-  fallback na EOF.)
-- **15F — headless dávka (dva režimy výběru).** ✅ HOTOVO. Pro každý zvolený
-  pohled se nastaví `$view` a znovu vyhodnotí strom, pak proběhne stávající
-  export (STL/PNG/…; kamery přes `--export-cameras`, výkres 4C jedou stejnou
-  cestou). **Výběr pohledů** (volba `--model-view`, protože `--view` je obsazené
-  viewport-optionami):
-  - **A) všechny pohledy** — `--all-model-views` projede celý strom `view()`,
-    soubor na pohled.
-  - **B) zvolený seznam** — explicitní podmnožina, opakovaný
-    `--model-view A --model-view B`; vnořený pohled jako cesta
+### Implementation steps
+- **15A — builtin `view()` marker.** ✅ DONE. `ViewNode` (transparent container, `src/core/ViewNode.{h,cc}`), registered in
+  `Builtins.cc`, `$view` default, `NodeVisitor` forwards to `AbstractNode`. Inactive = 0 children = empty group (no special
+  case in evaluators). **Tests:** `dump/echo-view-node` green.
+- **15B — "active view" state + re-instantiation.** ✅ DONE (core). `$view` = vector of strings (remaining path); `view("x")`
+  matches `$view[0]`, instantiates children with `$view := tail` (control-style builtin, `Children(inst->scope, childCtx)`).
+  Injected via `RenderVariables.viewPath`. **Tests:** `dump-view-active` green; nesting + downward accumulation verified.
+  (Auto-move to the first child for an empty root = postponed, cosmetic.)
+- **15C — view tree + GUI selector.** ✅ DONE. `collectViews(SourceFile*)` from the **AST** (not nodes → also sees
+  inactive/nested ones and across `include`). Combo in the editor toolbar
+  (`setupViewSwitcher`/`refreshViewSwitcher`/`onViewSwitcherChanged`), indented tree, hidden without `view()`; selection →
+  `actionRenderPreview()` with the active path → preview+cameras+drawing recomputed. Headless smoke test (Xvfb) without a
+  crash; live clicking to be verified by the user. (Formal Qt Test = postponed.)
+- **15D — bucketing annotations by enclosure.** ✅ DONE. `src/gui/ViewScope.{h,cc}` (pure, testable): `resolveBlocks` (brace
+  matching, path-aware via `getFullpath`), `ownerPath`, `isPrefix`. `refreshDrawingViews`: per-view `// @sheet` (deepest owner
+  prefix of the active path) + dimension/label filter by owner prefix (kvota= dims have sourceLine -1 → owner root → always).
+  **Tests:** `ViewScope_test.cc` (26 assertions) green; regressions unchanged. Plan was: extend
+  `collectSections/Dimrefs/Cameras` + reading `// @…` with **assignment to a view by line range** (deepest enclosure);
+  `// @sheet` per view; the drawing shows the active view's annotations + those inherited from ancestors. **Planned tests:**
+  cmdline echo — an annotation in a block belongs only to it; an ancestor's annotation is inherited by the child.
+- **15E — write-back inside the block.** ✅ DONE. `MainWindow::insertAnnotationLine` inserts `// @dim`/`// @label` (and
+  `// @sheet`) **before the `}` of the active block** (`ViewScope::insertLine`), indented; root or non-block `view()` → EOF
+  (fallback = original behavior). `onDrawingSheetSettingsChanged` also **replaces** the `// @sheet` owned by exactly the active
+  view. **Tests:** `ViewScope_test.cc` (insertLine targets `}`, single-statement → -1); GUI smoke without a crash. Live round
+  trip to be verified by the user. (Auto-wrapping a one-line `view()` = postponed, falls back to EOF.)
+- **15F — headless batch (two selection modes).** ✅ DONE. For each selected view `$view` is set and the tree re-evaluated,
+  then the existing export runs (STL/PNG/…; cameras via `--export-cameras`, 4C drawing the same way). **View selection**
+  (option `--model-view`, because `--view` is taken by viewport options):
+  - **A) all views** — `--all-model-views` walks the whole `view()` tree, one file per view.
+  - **B) selected list** — explicit subset, repeated `--model-view A --model-view B`; nested view as a path
     `--model-view assembly/exploded`.
-  Tag pohledu se vloží do jména výstupu (`out.stl` → `out_A.stl`,
-  `out_assembly_exploded.stl`); u **jediného** `--model-view` se `-o` nechává
-  beze změny. Bez `--model-view*` → root jako dnes. **Testy:** `dump-view-active`
-  (`--model-view` mění strom) zelený; ověřeno ručně: single/seznam/all/nested
-  STL exporty.
+  The view tag goes into the output name (`out.stl` → `out_A.stl`, `out_assembly_exploded.stl`); with a **single**
+  `--model-view`, `-o` stays unchanged. Without `--model-view*` → root as before. **Tests:** `dump-view-active` (`--model-view`
+  changes the tree) green; verified by hand: single/list/all/nested STL exports.
 
-### Headless (klíčová hodnota) — dva režimy výběru
-> **Pozn.:** volba se jmenuje `--model-view` (a `--all-model-views`), protože
-> `--view` už je obsazené (viewport display options: axes/edges/…). Tag pohledu
-> se vkládá do jména výstupu (`out.svg` → `out_assembly.svg`); u **jediného**
-> explicitního `--model-view` se `-o` nechává beze změny.
+### Headless (key value) — two selection modes
+> **Note:** the option is `--model-view` (and `--all-model-views`) because `--view` is taken (viewport display options:
+> axes/edges/…). The view tag goes into the output name (`out.svg` → `out_assembly.svg`); with a **single** explicit
+> `--model-view`, `-o` stays unchanged.
 
-Z jednoho `.scad` (dnes ověřeno na geometrických exportech; kamera/vektor jedou
-stejnou cestou přes aktivní `$view`):
-- **A) všechny pohledy** naráz: `openscad model.scad --all-model-views -o out.stl`
-  → `out_<pohled>.stl` pro každý `view()` (vč. vnořených jako `out_a_b.stl`).
-- **B) zvolený seznam** pohledů: `openscad model.scad --model-view pcb
-  --model-view housing -o out.stl` → `out_pcb.stl`, `out_housing.stl`. Vnořený
-  pohled jako cesta: `--model-view assembly/exploded`.
+From one `.scad` (verified on geometry exports; camera/vector go the same way through the active `$view`):
+- **A) all views** at once: `openscad model.scad --all-model-views -o out.stl` → `out_<view>.stl` for each `view()` (nested
+  ones as `out_a_b.stl`).
+- **B) selected list**: `openscad model.scad --model-view pcb --model-view housing -o out.stl` → `out_pcb.stl`,
+  `out_housing.stl`. Nested view as a path: `--model-view assembly/exploded`.
 
-Staví přímo na 4A (kamery) a 4C (vektor) — před evaluací každého pohledu se jen
-nastaví `$view` a znovu se vyhodnotí strom.
+Builds directly on 4A (cameras) and 4C (vector) — before evaluating each view, `$view` is set and the tree re-evaluated.
 
-### Zpětná kompatibilita
-Model bez `view()` = jeden root = vše společné = **beze změny** (přepínač
-skrytý, kóty na EOF, náhled ukazuje vše). Existující výkresy/kamery/`// @sheet`
-fungují jako dřív (spadají do rootu).
+### Backward compatibility
+A model without `view()` = one root = everything common = **no change** (selector hidden, dimensions at EOF, preview shows
+everything). Existing drawings/cameras/`// @sheet` work as before (fall into the root).
 
-### Import a více souborů (`import` / `include` / `use`)
-Čtyři případy, každý jinak:
-1. **`import("díl.stl")` (mesh):** žádná zvláštní interakce — obyčejná geometrie
-   ve `view()` bloku nebo ve společné části; neaktivní pohled ji neimportuje
-   (viz perf/mesh-cache).
-2. **`include <lib.scad>`:** vloží cizí top-level kód → jeho `view()` bloky se
-   stanou součástí stromu pohledů. **Nutné:** (a) **scope anotací path-aware** —
-   `// @dim` patří do bloku jen když **stejný soubor** i rozsah řádků; bucket-klíč
-   = `(path, řádek)` (`Location` už `path` nese). (b) **anotace nepřekračují
-   hranici souboru** do obalujícího pohledu (`// @dim` uvnitř includovaného
-   souboru se nezařadí do `view()` bloku v hlavním souboru). Pozn.: ověřit, že
-   `include` **uvnitř** `view(){ }` bloku gramatika dovolí.
-3. **`use <lib.scad>`:** jen definice, top-level `view()` se nevykoná; pohled
-   vznikne jen instanciací modulu (→ případ 4).
-4. **`view()` uvnitř modulu / smyčky (i z cizího souboru):** vzniká až evaluací,
-   statický scan zdrojáku ho nevidí; navíc vnořený neaktivní `view()` se
-   neinstanciuje → **nejde naráz enumerovat celý vnořený strom**. **Rozhodnutí
-   pro v1:** pohledy musí být **literální `view("jméno")` bloky** (i přes
-   `include`), enumerované scanem zdrojáku (path-aware). Modulem/smyčkou
-   generované pohledy s počítaným jménem = **mimo v1** (geometricky fungují, když
-   je jejich jméno aktivní, ale v přepínači se neukážou). Plná enumerace přes
-   zvláštní průchod = **později**.
+### Import and multiple files (`import` / `include` / `use`)
+Four cases, each different:
+1. **`import("part.stl")` (mesh):** no special interaction — ordinary geometry in a `view()` block or the common part; an
+   inactive view does not import it (see perf/mesh cache).
+2. **`include <lib.scad>`:** inserts foreign top-level code → its `view()` blocks become part of the view tree.
+   **Required:** (a) **path-aware annotation scope** — a `// @dim` belongs to a block only when both the **same file** and the
+   line range match; bucket key = `(path, line)` (`Location` already carries `path`). (b) **annotations do not cross the file
+   boundary** into an enclosing view (a `// @dim` in an included file is not assigned to a `view()` block in the main file).
+   Note: verify that the grammar allows `include` **inside** a `view(){ }` block.
+3. **`use <lib.scad>`:** definitions only, top-level `view()` is not executed; a view arises only by instantiating a module (→
+   case 4).
+4. **`view()` inside a module / loop (also from another file):** arises only by evaluation, a static source scan does not see
+   it; moreover a nested inactive `view()` is not instantiated → **the whole nested tree cannot be enumerated at once**.
+   **Decision for v1:** views must be **literal `view("name")` blocks** (also across `include`), enumerated by a source scan
+   (path-aware). Views generated by a module/loop with a computed name = **outside v1** (they work geometrically when their name
+   is active, but do not appear in the selector). Full enumeration by a separate pass = **later** (→ 17B).
 
-### Rizika
-- **Výkon re-evaluace** u těžkých importů (STL 149k facy, Fáze 14) → přepínání
-  může trhat. **Mesh-cache importu napříč re-evaluacemi = odloženo** (rozhodnuto
-  neřešit teď); pokud bude problém, řešit až měřením.
-- **Write-back do bloku** je křehčí než append na EOF (najít správnou `}`,
-  auto-obal jednořádkového `view()`). Dobře ohraničené, ale hlídat okrajové
-  případy (prázdný blok, komentář těsně před `}`).
-- **Prázdný root** nesmí uživatele překvapit prázdným náhledem → auto-posun na
-  prvního potomka (pravidlo 4).
+### Risks
+- **Re-evaluation performance** with heavy imports (149k-face STL, Phase 14) → switching may stutter. **Mesh cache of imports
+  across re-evaluations = postponed** (decided not to solve now); handle by measurement if it becomes a problem.
+- **Write-back into a block** is more fragile than appending at EOF (finding the right `}`, auto-wrapping a one-line
+  `view()`). Well bounded, but watch edge cases (empty block, comment right before `}`).
+- **An empty root** must not surprise the user with an empty preview → auto-move to the first child (rule 4).
 
-### Odloženo (forward-compat, ne teď)
-Dlouhodobě „SCAD-like" varianta: anotace jako **reálné child-moduly** uvnitř
-`view()` (`dim("a","b", offset=…)` místo `// @dim`) — lokace i world-matice z
-AST zadarmo, odpadá re-parsing zdrojáku a řádkové bucketování. `view()` kontejner
-je právě **schůdek** k tomu; migrace = přepis `comment_parser.y` + sběru =
-samostatný velký projekt, **až později**.
+### Postponed (forward-compat, not now)
+Long-term "SCAD-like" variant: annotations as **real child modules** inside `view()` (`dim("a","b", offset=…)` instead of
+`// @dim`) — location and world matrix from the AST for free, no source re-parsing or line bucketing. The `view()` container is a
+**stepping stone** to it; migration = rewriting `comment_parser.y` + collection = a separate large project, **much later**.
 
-## Fáze 16 — CLI: kamery per-view + technický výkres do souboru
+## Phase 16 — CLI: per-view cameras + technical drawing to a file
 
-### Zadání / motivace
-Z jednoho `.scad` chce autor v **headless/CLI** vygenerovat pro vybrané pohledy
-(`--model-view` / `--all-model-views`): (A) **snímky kamer** a (B) **technický
-výkres** (ortho pohledy + kóty + řezy + detaily + list) do **SVG / PDF / PNG**
-(příp. DXF). Doplňuje headless dávku z Fáze 15 o vizuální výstupy.
+### Requirements / motivation
+From one `.scad` the author wants to generate in **headless/CLI** for selected views (`--model-view` / `--all-model-views`): (A)
+**camera images** and (B) a **technical drawing** (ortho views + dimensions + sections + details + sheet) to **SVG / PDF / PNG**
+(or DXF). Adds visual outputs to the Phase 15 headless batch.
 
-### 16A — CLI kamery per-view  ✅ HOTOVO (2026-07-27)
-`export_cameras` (`src/openscad.cc`) přepsán z jediné evaluace na **smyčku přes
-pohledy** (`resolveViewSpecs`, sdílené s `cmdline`): pro každý zvolený pohled
-přenastaví `$view`, re-instanciuje strom a vyrenderuje jeho `camera()` markery
-(`render_camera_preview` → offscreen GL). `--export-cameras out_` respektuje
-`--model-view A` (kamery uvnitř `view("A")`) i `--all-model-views` (tag pohledu ve
-jméně: `out__A_hero.png`). Bez výběru = root jako dřív. Ověřeno; regrese zelené.
+### 16A — per-view CLI cameras  ✅ DONE (2026-07-27)
+`export_cameras` (`src/openscad.cc`) rewritten from a single evaluation to a **loop over views** (`resolveViewSpecs`, shared with
+`cmdline`): for each selected view it sets `$view`, re-instantiates the tree and renders its `camera()` markers
+(`render_camera_preview` → offscreen GL). `--export-cameras out_` honors `--model-view A` (cameras inside `view("A")`) and
+`--all-model-views` (view tag in the name: `out__A_hero.png`). No selection = root as before. Verified; regressions green.
 
-### 16B — CLI technický výkres  ✅ HOTOVO (2026-07-27)
+### 16B — CLI technical drawing  ✅ DONE (2026-07-27)
 
-**Jak to dopadlo (implementace).** Místo riskantní extrakce 300řádkového
-`refreshDrawingViews` zvolena **nízkoriziková cesta k GUI**: CLI **recykluje celý
-existující pipeline** tím, že spustí `MainWindow` **headless** pod offscreen
-`QApplication` (jako gui-testy) a nechá dok postavit data:
-- **16B-1 (bezpečná extrakce)**: `renderToFile`+`Placement` vytaženy do file-scope
-  `renderSheetToFile` + přidán **PNG** (QImage); nová public statická
-  `DrawingViewDock::exportDrawingSheet(...)` a `exportToPath(path)` (export bez
-  dialogu). `exportDrawing` doku je teď tenký wrapper → GUI beze změny chování.
-- **16B-3 (řízení)**: `MainWindow::exportDrawingHeadless(modelViews, all, prefix,
-  ext)` — pro každý pohled nastaví `$view`, zavolá `actionRenderPreview()`
-  (**synchronní**: `compile`→`compileDone`→`csgRender`→`refreshDrawingViews`), pak
-  `dock->exportToPath()`. `gui()` dostal param `CliDrawingExport*` a přes
-  `QTimer::singleShot` export spustí a ukončí appku. Nová CLI volba
-  `--export-drawing <prefix>` (+ `--drawing-format`, default svg) v `openscad.cc`
-  routuje do `gui()` (guard `#ifndef OPENSCAD_NOGUI` — v headless-noQt hlásí chybu).
-- **16B-2 (extrakce build-strany)**: NEBYLA potřeba — headless běh doku ji
-  obešel. `refreshDrawingViews` zůstal netknutý → **nulové riziko regrese** GUI.
+**How it turned out.** Instead of a risky extraction of the 300-line `refreshDrawingViews`, a **low-risk path through the GUI** was
+chosen: the CLI **reuses the whole existing pipeline** by running `MainWindow` **headless** under an offscreen `QApplication` (like
+the GUI tests) and letting the dock build the data:
+- **16B-1 (safe extraction)**: `renderToFile`+`Placement` moved to file-scope `renderSheetToFile` + added **PNG** (QImage); new
+  public static `DrawingViewDock::exportDrawingSheet(...)` and `exportToPath(path)` (export without a dialog). The dock's
+  `exportDrawing` is now a thin wrapper → no GUI behavior change.
+- **16B-3 (control)**: `MainWindow::exportDrawingHeadless(modelViews, all, prefix, ext)` — for each view sets `$view`, calls
+  `actionRenderPreview()` (**synchronous**: `compile`→`compileDone`→`csgRender`→`refreshDrawingViews`), then
+  `dock->exportToPath()`. `gui()` got a `CliDrawingExport*` parameter and runs the export via `QTimer::singleShot`, then quits. New
+  CLI option `--export-drawing <prefix>` (+ `--drawing-format`, default svg) in `openscad.cc` routes to `gui()` (guard
+  `#ifndef OPENSCAD_NOGUI` — reports an error in headless-noQt).
+- **16B-2 (extracting the build side)**: NOT needed — the headless dock run bypassed it. `refreshDrawingViews` stayed untouched →
+  **zero GUI regression risk**.
 
-**Runtime.** Potřebuje Qt (plný build) + offscreen GL/QPA: `xvfb-run openscad
-model.scad --export-drawing out --all-model-views` → `out_<pohled>.svg`. Ověřeno:
-SVG (25 polyline + text), PNG (325×280), single i `--all-model-views`.
+**Runtime.** Needs Qt (full build) + offscreen GL/QPA: `xvfb-run openscad model.scad --export-drawing out --all-model-views` →
+`out_<view>.svg`. Verified: SVG (25 polylines + text), PNG (325×280), single and `--all-model-views`.
 
---- (původní plán níže, ponechán jako záznam) ---
+--- (original plan below, kept as a record) ---
 
-**Problém.** Celý výkresový pipeline je dnes **jen v GUI a přes Qt**:
-- **stavba listu**: `MainWindow::refreshDrawingViews` (~300 ř.) — projekce
-  geometrie (silueta + HLR), rozřešení kót/labelů (`resolveDrawing`/`resolveLabels`),
-  řezy, detaily, `// @sheet`, per-view scoping (Fáze 15D) → `OrthoViewData` na
-  pohled; provázané s členy `MainWindow`/`DrawingViewDock`.
-- **export**: `DrawingViewDock::exportDrawing` → lambda `renderToFile` (~240 ř.) —
-  kreslení primitiv přes **QPainter** → SVG (`QSvgGenerator`) / PDF (`QPrinter`),
-  + vlastní **DXF** writer. Layout listu (ISO-E) je `sheetLayout`.
+**Problem.** The whole drawing pipeline is **GUI-only and through Qt**:
+- **building the sheet**: `MainWindow::refreshDrawingViews` (~300 lines) — geometry projection (silhouette + HLR), resolving
+  dimensions/labels (`resolveDrawing`/`resolveLabels`), sections, details, `// @sheet`, per-view scoping (Phase 15D) →
+  `OrthoViewData` per view; entangled with `MainWindow`/`DrawingViewDock` members.
+- **export**: `DrawingViewDock::exportDrawing` → lambda `renderToFile` (~240 lines) — drawing primitives through **QPainter** → SVG
+  (`QSvgGenerator`) / PDF (`QPrinter`), + a custom **DXF** writer. Sheet layout (ISO-E) is `sheetLayout`.
 
-**Qt je OK.** `QSvgGenerator`/`QPainter`/`QPrinter` běží **i bez displeje**
-(offscreen), takže CLI výkres poběží v plném (Qt) buildu bez X. Headless-noQt
-variantu jsme opustili (úspora ~20 MB nestála za to), takže Qt v CLI nevadí.
+**Qt is OK.** `QSvgGenerator`/`QPainter`/`QPrinter` run **without a display** (offscreen), so the CLI drawing works in the full (Qt)
+build without X. The headless-noQt variant was dropped (saving ~20 MB was not worth it), so Qt in the CLI does not matter.
 
-**Kroky (bezpečně, každý build+test, GUI průběžně nesmí regresovat):**
-- **16B-1** — vytáhnout `renderToFile` + `sheetLayout` do **ne-widget** funkcí
-  (nový `src/gui/DrawingExport.{h,cc}` nebo `src/io/`):
-  `renderDrawingSheet(places, sheetWmm, sheetHmm, path, format)`, kde `format ∈
-  {SVG,PDF,DXF,PNG}`. **Přidat PNG** (přes `QImage`+`QPainter`, DPI parametr).
-  `DrawingViewDock::exportDrawing` pak jen zavolá tuto funkci → neutrální refaktor.
-- **16B-2** — vytáhnout stavbu listu z `refreshDrawingViews` do
-  `buildDrawingSheet(rootNode, source, viewOptions, activeViewPath, sheetSettings)
-  → {places, sheetW, sheetH}`, odvázané od `MainWindow`/doku (dnešní členy
-  `viewPxPerMm` apod. si spočítat lokálně). GUI `refreshDrawingViews` i CLI pak
-  volají tentýž builder. **To je jádro rizika** (velká funkce, hodně stavu).
-- **16B-3** — CLI `--export-drawing <prefix>` (+ `--drawing-format svg|pdf|png|dxf`,
-  jinak dle přípony) pod **offscreen `QApplication`** (`QT_QPA_PLATFORM=offscreen`):
-  parse+`collectParameters`, smyčka přes `resolveViewSpecs` (sdíleno s 16A), pro
-  každý pohled `buildDrawingSheet` → `renderDrawingSheet` → `<prefix>_<pohled>.<ext>`.
-  Volitelně `--drawing-separate` (režim „každý pohled do svého souboru", už existuje
-  v doku).
+**Steps (safely, each build+test, the GUI must not regress along the way):**
+- **16B-1** — extract `renderToFile` + `sheetLayout` into **non-widget** functions (new `src/gui/DrawingExport.{h,cc}` or
+  `src/io/`): `renderDrawingSheet(places, sheetWmm, sheetHmm, path, format)`, `format ∈ {SVG,PDF,DXF,PNG}`. **Add PNG** (via
+  `QImage`+`QPainter`, DPI parameter). `DrawingViewDock::exportDrawing` then just calls it → neutral refactor.
+- **16B-2** — extract sheet building from `refreshDrawingViews` into `buildDrawingSheet(rootNode, source, viewOptions,
+  activeViewPath, sheetSettings) → {places, sheetW, sheetH}`, detached from `MainWindow`/dock (compute members such as
+  `viewPxPerMm` locally). Both GUI `refreshDrawingViews` and the CLI then call the same builder. **This is the core risk** (large
+  function, lots of state).
+- **16B-3** — CLI `--export-drawing <prefix>` (+ `--drawing-format svg|pdf|png|dxf`, else by extension) under an **offscreen
+  `QApplication`** (`QT_QPA_PLATFORM=offscreen`): parse+`collectParameters`, loop over `resolveViewSpecs` (shared with 16A), for
+  each view `buildDrawingSheet` → `renderDrawingSheet` → `<prefix>_<view>.<ext>`. Optionally `--drawing-separate` ("each view to its
+  own file" mode, already in the dock).
 
-**Testy:** cmdline — `--export-drawing` na modelu s `dimref`/`section` vyprodukuje
-neprázdný SVG (a PNG > pár px barev); `--all-model-views` soubor na pohled; layout
-== GUI export (sdílená `sheetLayout`/`renderDrawingSheet`). Pozor na offscreen Qt
-v CI (`xvfb`/`-platform offscreen`).
+**Tests:** cmdline — `--export-drawing` on a model with `dimref`/`section` produces a non-empty SVG (and a PNG with more than a few px
+of color); `--all-model-views` a file per view; layout == GUI export (shared `sheetLayout`/`renderDrawingSheet`). Mind offscreen Qt in
+CI (`xvfb`/`-platform offscreen`).
 
-**Rizika.** 16B-2 je hlavní objem — odvázání od GUI stavu. Ověřovat, že dok kreslí
-i exportuje **beze změny** (regrese vizuálně + porovnáním exportů před/po). SVG/PDF
-přes QPainter je bez displeje OK; PNG rasterizace taky (QImage), GL netřeba.
+**Risks.** 16B-2 is the main volume — detaching from GUI state. Verify that the dock draws and exports **unchanged** (visual regression +
+comparing exports before/after). SVG/PDF through QPainter is OK without a display; PNG rasterization too (QImage), no GL needed.
 
-## Fáze 17 — per-view vlajky exportu pro CI  ✅ HOTOVO (2026-08-12)
+## Phase 17 — per-view export flags for CI  ✅ DONE (2026-08-12)
 
-### Zadání / motivace
-GitHub Action nad repem s modelem má vygenerovat **jen vybranou podmnožinu**
-výstupů: u některých pohledů snímky kamer („jak se zařízení skládá“), u jiných
-technický výkres (celek i komponenty), u dalších jen model (komponenty pro tisk).
-Volba patří do modelu, ne do CI skriptu, aby se workflow nemusel měnit s každým
-novým pohledem.
+### Requirements / motivation
+A GitHub Action over a model repo should generate **only a selected subset** of outputs: camera images for some views ("how the device
+goes together"), a technical drawing for others (assembly and components), only the model for others (components to print). The choice
+belongs in the model, not the CI script, so the workflow need not change with every new view.
 
-### Řešení
-Tři nezávislé volitelné vlajky na `view()`, všechny default `false`:
+### Solution
+Three independent optional flags on `view()`, all default `false`:
 
 ```scad
 view(name = "assembly", camera_export = true)                        { … }
-view(name = "celek",    drawings_export = true)                      { … }
+view(name = "whole",    drawings_export = true)                      { … }
 view(name = "pcb",      drawings_export = true, model_export = true) { … }
-view(name = "debug")                                                 { … }  // nic
+view(name = "debug")                                                 { … }  // nothing
 ```
 
-CLI `--default-model-views` vybere pohledy označené pro **právě běžící** export
-(`--export-cameras`→`camera_export`, `--export-drawing`→`drawings_export`,
-`-o`→`model_export`), vždy s tagem pohledu ve jménech souborů. Nic označeno =
-varování + žádný výstup, ne chyba (CI matice běží nad všemi modely).
-`--list-model-views[=text|json]` vypíše pohledy s vlajkami pro matrix job.
+CLI `--default-model-views` selects the views marked for the **currently running** export (`--export-cameras`→`camera_export`,
+`--export-drawing`→`drawings_export`, `-o`→`model_export`), always with the view tag in file names. Nothing marked = warning + no output,
+not an error (the CI matrix runs over all models). `--list-model-views[=text|json]` lists views with flags for a matrix job.
 
-Vlajky se čtou dvěma cestami: při instanciaci (`Parameters`, vidí i spočítanou
-hodnotu, jde do `toString()`) a z AST v `collectViews()` — tam **jen literál**
-`true`/`false`, protože AST-walk nevyhodnocuje výrazy. Výběr pohledů pro export
-používá AST cestu (funguje i pro neaktivní pohledy).
+Flags are read two ways: at instantiation (`Parameters`, also sees a computed value, goes to `toString()`) and from the AST in
+`collectViews()` — there **only a literal** `true`/`false`, because the AST walk does not evaluate expressions. Export view selection uses
+the AST path (works for inactive views too).
 
-Detaily implementace, ověření a šablona workflow (`doc/ci/render-views.yml`) viz
-`state.md` „Fáze 17“.
+Implementation details, verification and the workflow template (`doc/ci/render-views.yml`): see `state.md` "Phase 17".
 
-### 17B — enumerace pohledů napříč scope  ✅ HOTOVO (2026-08-12)
+### 17B — enumerating views across scopes  ✅ DONE (2026-08-12)
 
-`view()` je **label, ne identita**: každý blok s daným jménem je aktivní, když je
-jméno na aktivní cestě (modul volaný víckrát, iterace `for`, dva bloky stejného
-jména → union). Instanciace to tak dělala od Fáze 15; doplněna byla **enumerace**
-(`collectViews`), na které stojí `--list/all/default-model-views` i GUI přepínač:
-prochází se i těla volaných uživatelských modulů (včetně `use <>` přes
-`SourceFileCache`, s scope-chainem definice a guardem proti rekurzi) a obě větve
-`if/else`; konzumenti používají `uniqueViewPaths()`, takže jedna cesta = jeden
-výstupní soubor. Detaily v `state.md` „17B".
+`view()` is a **label, not an identity**: every block with the given name is active when the name is on the active path (a module called
+repeatedly, `for` iterations, two blocks of the same name → union). Instantiation did this since Phase 15; what was added is **enumeration**
+(`collectViews`), on which `--list/all/default-model-views` and the GUI selector stand: it also walks the bodies of called user modules
+(including `use <>` via `SourceFileCache`, with the definition's scope chain and a recursion guard) and both `if/else` branches; consumers
+use `uniqueViewPaths()`, so one path = one output file. Details in `state.md` "17B".
 
 ---
 
-## Fáze 18 — `slicer_modifier()`: modifikátory PrusaSliceru v exportu 3MF  ✅ HOTOVO (2026-10-15)
+## Phase 18 — `slicer_modifier()`: PrusaSlicer modifiers in 3MF export  ✅ DONE (2026-10-15)
 
-### Zadání / motivace
+### Requirements / motivation
 
-Modifikátory sliceru (oblast s jinou výplní, víc perimetrů kolem díry, blokátor
-podpor…) dnes autor naklikává v PrusaSliceru ručně po každém exportu. Mají žít
-v `.scad` a cestovat s modelem v `.3mf`.
+The author clicks slicer modifiers (a region with different infill, more perimeters around a hole, a support blocker…) by hand in
+PrusaSlicer after every export. They should live in `.scad` and travel with the model in `.3mf`.
 
 ```scad
 cube([40, 40, 10]);
@@ -1805,151 +1569,106 @@ slicer_modifier(fill_density = "80%", perimeters = 5)
 slicer_modifier(type = "support_blocker") translate([0, 0, 10]) cube(5);
 ```
 
-### Formát (ověřeno ve zdrojácích PrusaSliceru 2.9.2, `src/libslic3r/Format/3mf.cpp`)
+### Format (verified in PrusaSlicer 2.9.2 sources, `src/libslic3r/Format/3mf.cpp`)
 
-- Části objektu = rozsahy trojúhelníků `firstid`/`lastid` (včetně) v **jedné
-  spojené `<mesh>`**; `<components>` se na části nepřevádí. Vrcholy každé části
-  musí tvořit souvislý blok (importér bere vrcholy min..max rozsahu).
-- Popis částí v příloze `Metadata/Slic3r_PE_model.config`:
-  `<object id><volume firstid lastid><metadata type="volume" key value/>…`;
-  atribut `type` (`object`/`volume`) je povinný.
-- Typ části `volume_type`: `ModelPart`, `ParameterModifier`, `NegativeVolume`,
-  `SupportEnforcer`, `SupportBlocker` (od Slic3r PE 1.42); zapisuje se i
-  legacy `modifier="1"`, jako to dělá PrusaSlicer.
-- Nastavení = vlastní klíče PrusaSliceru jako text (`set_deserialize`).
-  **Neznámý klíč shodí načtení celého souboru** (`UnknownOptionException`).
-- `Metadata/Slic3r_PE.config` (profil) se **nezapisuje** — soubor pak není
-  „projekt“, nepřepíše uživateli presety, jen se vycentruje na podložku.
-- Souřadnice: vrcholy v souřadnicích objektu, transformace buildu identita →
-  stačí světové souřadnice z OpenSCADu.
-- Barvy (`basematerials`/`colorgroup`) PrusaSlicer ignoruje; filament jen
-  klíčem `extruder`.
-- Orca/Bambu Prusa formát čtou jen s hlavičkou `Application=PrusaSlicer…` a
-  i pak zahodí vše kromě typu části a `extruder` → **mimo cíl**. Nová (nevydaná)
-  větev PrusaSliceru čte config možná jen ze souborů označených jako
-  PrusaSlicer ≤ 2.99.1 — **rozhodnuto: neimitovat** hlavičku, řešit až nastane.
+- Object parts = triangle ranges `firstid`/`lastid` (inclusive) in **one joined `<mesh>`**; `<components>` are not converted to parts. The
+  vertices of each part must form a contiguous block (the importer takes vertices min..max of the range).
+- Part descriptions in the attachment `Metadata/Slic3r_PE_model.config`: `<object id><volume firstid lastid><metadata type="volume" key
+  value/>…`; the `type` attribute (`object`/`volume`) is required.
+- Part type `volume_type`: `ModelPart`, `ParameterModifier`, `NegativeVolume`, `SupportEnforcer`, `SupportBlocker` (since Slic3r PE 1.42);
+  the legacy `modifier="1"` is also written, as PrusaSlicer does.
+- Settings = PrusaSlicer's own keys as text (`set_deserialize`). **An unknown key makes the whole file fail to load**
+  (`UnknownOptionException`).
+- `Metadata/Slic3r_PE.config` (profile) is **not written** — the file is then not a "project", does not overwrite the user's presets, is
+  just centered on the bed.
+- Coordinates: vertices in object coordinates, build transform identity → OpenSCAD world coordinates suffice.
+- PrusaSlicer ignores colors (`basematerials`/`colorgroup`); filament only via the `extruder` key.
+- Orca/Bambu read the Prusa format only with an `Application=PrusaSlicer…` header and even then drop everything except part type and
+  `extruder` → **not a target**. A new (unreleased) PrusaSlicer branch may read the config only from files marked as PrusaSlicer ≤ 2.99.1 —
+  **decided: do not imitate** the header, handle it when it happens.
 
-### Rozhodnutí
+### Decisions
 
-- Název **`slicer_modifier`** (slovo „modifier“ v OpenSCADu už znamená `# % ! *`).
-- `type = "modifier"` (default) | `"negative"` | `"support_blocker"` |
-  `"support_enforcer"`; `name = "…"` (jinak `slicer_modifier N`).
-- Nastavení = **pojmenované argumenty 1:1 na klíče PrusaSliceru**. Hodnoty:
-  číslo → text (celé bez desetinné části), string doslova (`"80%"`), bool →
-  `1`/`0`; jiné typy = varování + vynechat.
-- **Vestavěný seznam platných klíčů** = `PrintRegionConfig` z PrusaSliceru
-  2.9.2 + `extruder`, i s typem volby (`PrintObjectConfig` jen pro lepší
-  varování — na modifikátoru nemá účinek). Neznámý klíč nebo hodnota špatného
-  typu = varování a klíč se **nezapíše** (soubor se vždy načte). Nastavení na
-  `negative`/`support_*` = varování + vynechat.
-- Uzel je **marker** jako `camera()`: do geometrie (F6, STL, …) nepřispívá;
-  v náhledu F5 se děti kreslí jako pozadí (`%`), aby bylo vidět kde modifikátor je.
-- Exportuje se **jen 3MF** (v1 i v2 lib3mf — obě API umí přílohy). Bez
-  `slicer_modifier` v modelu je výstup bit po bitu jako dosud.
-- **Jeden objekt:** s modifikátory jde celý model do jednoho mesh objektu
-  (každý top-level kus z lazy-union = vlastní `ModelPart`) + modifikátory jako
-  další části. Přiřazení modifikátorů k více objektům = mimo v1.
-- `view()`: nic extra — modifikátor uvnitř pohledu se exportuje s pohledem.
-- **Mimo rozsah** (možné navázání): barvy `color()` → části s `extruder = N`
-  v jednom exportu; `type = "part"`; per-object nastavení; Orca/Bambu.
+- Name **`slicer_modifier`** (the word "modifier" already means `# % ! *` in OpenSCAD).
+- `type = "modifier"` (default) | `"negative"` | `"support_blocker"` | `"support_enforcer"`; `name = "…"` (else `slicer_modifier N`).
+- Settings = **named arguments mapped 1:1 to PrusaSlicer keys**. Values: number → text (integers without a decimal part), string literally
+  (`"80%"`), bool → `1`/`0`; other types = warning + skip.
+- **Builtin list of valid keys** = `PrintRegionConfig` from PrusaSlicer 2.9.2 + `extruder`, with option types (`PrintObjectConfig` only for
+  better warnings — it has no effect on a modifier). Unknown key or value of the wrong type = warning and the key is **not written** (the
+  file always loads). Settings on `negative`/`support_*` = warning + skip.
+- The node is a **marker** like `camera()`: contributes nothing to geometry (F6, STL, …); in F5 preview children are drawn as background (`%`)
+  so it is visible where the modifier is (superseded by 18D).
+- Exported to **3MF only** (lib3mf v1 and v2 — both APIs support attachments). Without `slicer_modifier` in the model the output is bit for bit
+  as before.
+- **One object:** with modifiers the whole model goes into one mesh object (each lazy-union top-level piece = its own `ModelPart`) + modifiers
+  as further parts. Assigning modifiers to several objects = outside v1.
+- `view()`: nothing extra — a modifier inside a view is exported with the view.
+- **Out of scope** (possible follow-ups): `color()` colors → parts with `extruder = N` in one export; `type = "part"`; per-object settings;
+  Orca/Bambu.
 
-### Kroky
+### Steps
 
-1. **18A jádro jazyka:** `src/core/SlicerModifierNode.{h,cc}` (builtin, parsování
-   libovolných pojmenovaných argumentů, validace klíčů, `toString` do dumpu),
-   seznam klíčů `src/core/prusaslicer_keys.h`, registrace v `Builtins.cc`,
-   `NodeVisitor` forward. `GeometryEvaluator`: prune → prázdno.
-   `CSGTreeEvaluator`: děti jako pozadí. Sběr `collectSlicerModifiers(root)`
-   (světová matice jako u kamer).
-2. **18B export:** `ExportInfo::slicerVolumes` (vyhodnocená geometrie ve
-   světových souřadnicích + typ + nastavení), plnění v CLI (`openscad.cc`),
-   GUI exportu 3MF a „poslat do sliceru“ (`ExternalToolInterface`);
-   `export_3mf_v1/v2`: jeden objekt, souvislé bloky vrcholů, rozsahy
-   trojúhelníků, příloha `Slic3r_PE_model.config` (generátor XML sdílený,
-   v `src/io/`).
-3. **18C testy:** dump/echo `slicer-modifier` (+ varování neznámého klíče),
-   unit test generátoru XML, regresní `export-3mf` s modifikátorem
-   (`post_process_3mf` přidá obsah přílohy, je-li), stávající 3MF testy beze
-   změny. Ověření v PrusaSliceru (pokud je k dispozici) / ručně uživatelem.
+1. **18A language core:** `src/core/SlicerModifierNode.{h,cc}` (builtin, parsing arbitrary named arguments, key validation, `toString` for the
+   dump), key list `src/core/prusaslicer_keys.h`, registration in `Builtins.cc`, `NodeVisitor` forward. `GeometryEvaluator`: prune → empty.
+   `CSGTreeEvaluator`: children as background. Collection `collectSlicerModifiers(root)` (world matrix as with cameras).
+2. **18B export:** `ExportInfo::slicerVolumes` (evaluated geometry in world coordinates + type + settings), filled in the CLI (`openscad.cc`),
+   GUI 3MF export and "send to slicer" (`ExternalToolInterface`); `export_3mf_v1/v2`: one object, contiguous vertex blocks, triangle ranges,
+   attachment `Slic3r_PE_model.config` (shared XML generator in `src/io/`).
+3. **18C tests:** dump/echo `slicer-modifier` (+ unknown key warning), unit test of the XML generator, regression `export-3mf` with a modifier
+   (`post_process_3mf` adds the attachment content if present), existing 3MF tests unchanged. Verification in PrusaSlicer (if available) / by the
+   user.
 
-### Co odhalila implementace
+### What the implementation revealed
 
-- **Hodnoty ověřené proti skutečnému PrusaSliceru 2.9.2** (`apt install
-  prusa-slicer`, CLI `--export-3mf` round-trip a `--export-gcode`):
-  - špatný **bool / int** (`thin_walls="5"`, `perimeters="abc"`) shodí načtení
-    celého souboru („Invalid value provided for parameter …“) → nestačí
-    whitelist klíčů, validuje se i **typ** hodnoty podle typu volby
-    (Bool/Int/Float/Percent/FloatOrPercent/Enum, tabulka v
+- **Values verified against real PrusaSlicer 2.9.2** (`apt install prusa-slicer`, CLI `--export-3mf` round trip and `--export-gcode`):
+  - a wrong **bool / int** (`thin_walls="5"`, `perimeters="abc"`) makes the whole file fail to load ("Invalid value provided for parameter …") → a
+    key whitelist is not enough, the value **type** is validated too by option type (Bool/Int/Float/Percent/FloatOrPercent/Enum, table in
     `SlicerModifierNode.cc`);
-  - špatný **enum** PrusaSlicer jen nahradí výchozí hodnotou s varováním →
-    stringy pro enumy se předávají beze změny;
-  - **holé číslo u procentní volby je poměr**: `fill_density = 50` → 5000 %.
-    U `Percent` voleb (`fill_density`, `ironing_flowrate`,
-    `scarf_seam_start_height`) se k číslu i číselnému stringu doplní `%`.
-- **Locale:** `snprintf` psal pod českým locale `2,5`; čísla se teď formátují
-  v `std::locale::classic()`.
-- Modifikátor se do slicování skutečně promítne (krychle 40×40×10 se středem
-  `fill_density=100`: 3929 mm filamentu proti 2853 mm bez něj).
+  - for a wrong **enum** PrusaSlicer only substitutes the default with a warning → enum strings are passed unchanged;
+  - **a bare number for a percent option is a ratio**: `fill_density = 50` → 5000 %. For `Percent` options (`fill_density`, `ironing_flowrate`,
+    `scarf_seam_start_height`) `%` is appended to a number and a numeric string.
+- **Locale:** `snprintf` wrote `2,5` under a Czech locale; numbers are now formatted in `std::locale::classic()`.
+- The modifier really affects slicing (cube 40×40×10 with a `fill_density=100` center: 3929 mm of filament versus 2853 mm without it).
 
-### Otevřené / mimo rozsah
+### Open / out of scope
 
-- Regresní testy běží jen s lib3mf v1 (lokální Debian 1.8.1). Cesta pro v2
-  (AppImage, lib3mf 2.4.1) je napsaná zrcadlově a prošla `-fsyntax-only`
-  proti hlavičkám lib3mf 2.4.1; funkčně ji ověří první build AppImage.
+- Regression tests were first run only with lib3mf v1 (local Debian 1.8.1); the v2 path (AppImage, lib3mf 2.4.1) was written as a mirror and
+  checked with `-fsyntax-only`. Since then the 3MF tests also pass against lib3mf 2.4.1 (see `CLAUDE.md`).
 
-### 18D — zobrazení: průnik s modelem v barvě  ✅ HOTOVO (2026-10-15)
+### 18D — display: intersection with the model in color  ✅ DONE (2026-10-15)
 
-**Rozhodnutí uživatele (2026-10-15).** OpenSCAD neví, *co* je v oblasti
-modifikátoru jinak (infill, perimetry, extruder…), jen *kde*. Vyznačí proto
-**část modelu uvnitř modifikátoru** (model ∩ M) jinou barvou; samotný
-přečnívající tvar modifikátoru se běžně nekreslí. Celý tvar si uživatel ukáže
-standardně přes **`#`** (highlight), jako negativní objem v `difference()`.
+**User's decision (2026-10-15).** OpenSCAD does not know *what* is different in the modifier region (infill, perimeters, extruder…), only *where*.
+So it marks the **part of the model inside the modifier** (model ∩ M) in another color; the protruding modifier shape itself is normally not drawn.
+The user shows the whole shape the standard way with **`#`** (highlight), like a negative volume in `difference()`.
 
-- Nový parametr **`color`** na `slicer_modifier` (stejné formy jako `color()`:
-  jméno, `"#rrggbb"`, vektor). **Bez `color` se použije výchozí barva**, takže
-  oblast je v náhledu vidět vždy.
-- **Výchozí: vidět všude** (F5, snímky kamer, výkresy), **jde schovat**
-  (upřesnění uživatele 2026-10-15, nahrazuje původní „kamery/výkresy jen
-  s přepínačem“):
-  - F5: přepínač v menu *View* („Show Slicer Modifiers“), default zapnuto;
-  - `camera(..., show_modifiers = false)` schová ve snímku;
-  - výkres: `// @sheet … modifiers=off` + checkbox v doku Drawing.
-- **Náhled / snímky kamer (OpenCSG):** model zůstává beze změny; každá
-  oblast je **vlastní sada CSG produktů** `model ∩ M` s přebarvenými listy
-  (`CSGTreeEvaluator::getSlicerRegionNodes` → `CsgInfo::compileSlicerRegions`
-  → `OpenCSGRenderer::setSlicerRegionProducts`), kreslená **po modelu
-  s `glPolygonOffset`** (o krok blíž za každou další oblast → pozdější vyhrává
-  v překryvu). Žádný booleovský výpočet. ThrownTogether oblasti nekreslí
-  (bez CSG by přebarvil celý model). Dnešní kreslení celého tvaru jako pozadí
-  (`%`) odpadlo; `%slicer_modifier` dál ukáže jen tvar jako pozadí.
-- **Vektorový výkres** pracuje s meshem → **skutečný boolean** (Manifold,
-  `colorSlicerRegions` v `io/slicer_volumes.cc`): `(model − M) ∪ (model ∩ M)`
-  s druhou částí obarvenou (`setColor`), vnitřní stěny union odstraní.
-  Výsledný mesh je v `DrawingProjCache::mesh` (klíč geometrie + přepínač).
-  Vidět je ve stávající cestě „Fill colors“.
-- F6 / export geometrie: beze změny (modifikátory do geometrie nepatří).
-- Testy: dump `color`, obrazové `preview-*` s modifikátorem (barevný průnik,
-  bez přečnívání) a s `#slicer_modifier` (celý tvar), snímek kamery s/bez
-  `show_modifiers`, výkres s/bez `modifiers=off` (unit nad výplní).
+- New parameter **`color`** on `slicer_modifier` (same forms as `color()`: name, `"#rrggbb"`, vector). **Without `color` a default color is used**, so
+  the region is always visible in preview.
+- **Default: visible everywhere** (F5, camera images, drawings), **can be hidden** (user's refinement 2026-10-15, replaces the original
+  "cameras/drawings only with a switch"):
+  - F5: toggle in the *View* menu ("Show Slicer Modifiers"), default on;
+  - `camera(..., show_modifiers = false)` hides it in the image;
+  - drawing: `// @sheet … modifiers=off` + a checkbox in the Drawing dock.
+- **Preview / camera images (OpenCSG):** the model stays unchanged; each region is **its own set of CSG products** `model ∩ M` with recolored leaves
+  (`CSGTreeEvaluator::getSlicerRegionNodes` → `CsgInfo::compileSlicerRegions` → `OpenCSGRenderer::setSlicerRegionProducts`), drawn **after the model
+  with `glPolygonOffset`** (one step closer per further region → the later one wins in an overlap). No boolean computation. ThrownTogether does not draw
+  regions (without CSG it would recolor the whole model). Drawing the whole shape as background (`%`) was dropped; `%slicer_modifier` still shows just the
+  shape as background.
+- **Vector drawing** works with a mesh → a **real boolean** (Manifold, `colorSlicerRegions` in `io/slicer_volumes.cc`): `(model − M) ∪ (model ∩ M)` with the
+  second part colored (`setColor`); the union removes inner walls. The resulting mesh is in `DrawingProjCache::mesh` (key geometry + toggle). Visible in the
+  existing "Fill colors" path.
+- F6 / geometry export: unchanged (modifiers do not belong to geometry).
+- Tests: dump `color`, image `preview-*` with a modifier (colored intersection, no protrusion) and with `#slicer_modifier` (whole shape), camera image
+  with/without `show_modifiers`, drawing with/without `modifiers=off` (unit over the fill).
 
-#### Co odhalila implementace 18D
+#### What the 18D implementation revealed
 
-- **Přepis stromu na `(R − M) ∪ (R′ ∩ M′)` v OpenCSG nefunguje.** OpenCSG
-  kreslí barvu produktu s `glDepthFunc(GL_EQUAL)` proti hloubce, kterou
-  nechaly předchozí produkty. `R′` má plochy přesně v místě `R`, takže
-  přebarvil celý model. Proto zvláštní produkty s polygon offsetem.
-- Na hranách oblasti může být pár pixelů artefaktů polygon offsetu (vidět
-  na hraně válce v testu `preview-*_slicer-modifier-preview`).
-- **Výkres bez „Fill colors“ oblast nevyznačí:** hranice oblasti leží
-  v rovině plochy (bez lomu), takže z ní projekce hran neudělá čáru. Případné
-  „obrysy barevných hranic“ by změnily výkresy i pro `color()` — neřešeno.
-- `ManifoldGeometry::toPolySet()` čte barevné schéma → unit test musí volat
-  `PlatformUtils::registerApplicationPath(current_path)`.
-- Testy: `dump/echo-slicer-modifier` (+ `color`), `dump/echo-camera-node`
-  (+ `show_modifiers`), nový `3D/features/slicer-modifier-preview.scad`
-  (auto-glob: dump/render/preview/throwntogether/render-csg), unit
-  `colorSlicerRegions`. Ověřeno i v `build-lib3mf2`. Ručně ověřeno: snímek
-  kamery s/bez `show_modifiers`, `--export-drawing` s/bez `modifiers=off`,
-  GUI smoke (Xvfb). Přepínač *View → Show Slicer Modifiers* a checkbox
-  v doku jsou bez automatického testu.
-
+- **Rewriting the tree to `(R − M) ∪ (R′ ∩ M′)` does not work in OpenCSG.** OpenCSG draws a product's color with `glDepthFunc(GL_EQUAL)` against the depth
+  left by previous products. `R′` has faces exactly where `R` does, so it recolored the whole model. Hence separate products with a polygon offset.
+- A few pixels of polygon offset artifacts may appear on region edges (visible on the cylinder edge in the `preview-*_slicer-modifier-preview` test).
+- **A drawing without "Fill colors" does not mark the region:** the region border lies in the plane of the face (no crease), so edge projection makes no line
+  of it. Possible "outlines of color borders" would also change drawings for `color()` — not solved.
+- `ManifoldGeometry::toPolySet()` reads the color scheme → the unit test must call `PlatformUtils::registerApplicationPath(current_path)`.
+- Tests: `dump/echo-slicer-modifier` (+ `color`), `dump/echo-camera-node` (+ `show_modifiers`), new `3D/features/slicer-modifier-preview.scad` (auto-glob:
+  dump/render/preview/throwntogether/render-csg), unit `colorSlicerRegions`. Also verified in `build-lib3mf2`. Verified by hand: camera image with/without
+  `show_modifiers`, `--export-drawing` with/without `modifiers=off`, GUI smoke (Xvfb). The *View → Show Slicer Modifiers* toggle and the dock checkbox have no
+  automatic test.

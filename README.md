@@ -1,10 +1,10 @@
 # OpenSCAD — extensions (fork `cam_and_drawings`)
 
 This fork adds **in-model cameras**, **technical drawings with dimensions**,
-**switchable views (assembly states)**, **geometry bending** and **color export**
-to OpenSCAD. Everything is defined directly in the `.scad` file and updates as the
+**switchable views (assembly states)**, **geometry bending**, **slicer modifiers** and
+**color export** to OpenSCAD. Everything is defined directly in the `.scad` file and updates as the
 model changes. For the detailed design and status see [`ROADMAP.md`](ROADMAP.md),
-for a guide to the code see [`CLAUDE.md`](CLAUDE.md) (both in Czech).
+for a guide to the code see [`CLAUDE.md`](CLAUDE.md).
 
 ## Cheatsheet — what the fork adds
 
@@ -17,14 +17,16 @@ for a guide to the code see [`CLAUDE.md`](CLAUDE.md) (both in Czech).
 | `section(...)` | section plane for a drawing (cut = local XY, looking along +Z) | `name`; `flip`; `hatch` (hatch spacing) |
 | `label(...)` | 3D text label with a leader line | `name`; `text` |
 | `view(...) { ... }` | **switchable view / state** of the model | `name` |
-| `bend(...) { ... }` | bends geometry, including imported STL, around an axis ‖ Y | `at`,`r`,`angle`; `xlim`,`ylim`,`zlim` (mask) |
+| `bend(...) { ... }` | bends geometry, including imported STL, around an axis ‖ Y | `at`,`r`,`angle`; `xlim`,`ylim`,`zlim` (mask); `glue` (gap tolerance) |
+| `slicer_modifier(...) { ... }` | PrusaSlicer modifier region, exported to 3MF (not part of the model geometry) | `type`; `name`; `color`; PrusaSlicer settings, e.g. `fill_density`,`perimeters` |
 
 **Comment annotations** (managed by the GUI — by clicking/dragging in the drawing; they
 are written to the source automatically): `// @dim` (dimension), `// @sheet` (sheet
 settings), `// @detail` (enlarged detail view), `// @label` (label text).
 
 **New CLI options:** `--export-cameras <prefix>`, `--model-view <path>`,
-`--all-model-views` (see [Extended CLI](#extended-cli) below).
+`--all-model-views`, `--default-model-views`, `--list-model-views`, `--export-drawing <prefix>`
+(see [Extended CLI](#extended-cli) below).
 
 **Color export:** `-o model.obj` also writes a companion `.mtl` (colors from `color()`),
 so Blender can read them; OFF/3MF preserve colors too.
@@ -123,8 +125,75 @@ bend(at = 0, r = 3, angle = 45, xlim = [10, 40])   // use a mask to limit what i
     children();
 ```
 
-The `xlim`/`ylim`/`zlim` mask limits what is deformed (multiple bends in different places
-on a board are independent); the rest is classified by mesh connectivity.
+| parameter | meaning |
+|---|---|
+| `at` | X position of the plane where the bend starts |
+| `r` | radius of the neutral fiber (z = 0), must be > 0 |
+| `angle` | bend angle in degrees; 0 = no change |
+| `xlim`, `ylim`, `zlim` | optional `[lo, hi]` mask; `undef` for either limit = unbounded |
+| `glue` | gap tolerance in model units, default 0 = off |
+
+The number of arc segments follows `$fn`/`$fa`/`$fs`. The default `$fs = 2` makes small
+radii coarse, so set `$fn` or `$fs` explicitly (e.g. `$fn = 32`). For another bend
+direction, or for several bends in a row, wrap `bend()` in `rotate()`/`translate()`.
+
+**Mask.** The `xlim`/`ylim`/`zlim` mask limits what is deformed (multiple bends in different
+places on a board are independent). Material outside the mask is classified by mesh
+connectivity: parts attached to the fixed side stay put, parts attached to the bent end move
+rigidly with it. `bend()` prints a warning when the mask tears the material or when `r` is
+too small for the thickness.
+
+**`glue` — disconnected imported STL.** In imported meshes, components often only sit on the
+board without sharing any vertices with it. Such a part is placed by its own position, so it
+can stay behind while the board bends away. With `glue`, parts outside the mask that are
+closer than the given distance are treated as connected and travel together:
+
+```scad
+// 0.4 mm board with components on top: zlim bends only the board, components stay rigid
+bend(at = 10, r = 2, angle = 90, zlim = [-1, 0.42], glue = 0.1, $fn = 32)
+    import("pcb.stl");
+```
+
+`glue` affects only this classification; it does not merge the parts or add any geometry. Use
+a value slightly larger than the actual gap.
+
+## Slicer modifiers — `slicer_modifier()`
+
+`slicer_modifier()` marks a region in which PrusaSlicer should use different settings (denser
+infill, more perimeters around a hole, blocked supports, …). The region travels with the
+model in the exported `.3mf`, so there is no need to add it by hand after every export.
+
+```scad
+cube([40, 40, 10]);
+
+slicer_modifier(fill_density = "80%", perimeters = 5, name = "hole")
+    translate([15, 15, -1]) cylinder(d = 12, h = 12);
+
+slicer_modifier(type = "support_blocker")
+    translate([0, 0, 10]) cube(5);
+```
+
+```bash
+openscad model.scad -o model.3mf
+```
+
+| parameter | meaning |
+|---|---|
+| `type` | `"modifier"` (default), `"negative"`, `"support_blocker"` or `"support_enforcer"` |
+| `name` | name of the part in the slicer |
+| `color` | highlight color in OpenSCAD: a name, `"#rrggbb"` or a vector; default purple |
+| any other name | a PrusaSlicer setting under its own key, e.g. `fill_density`, `perimeters`, `fill_pattern`, `extruder` |
+
+- Settings apply only to `type = "modifier"`. All arguments must be named. Unknown keys, values
+  of the wrong type and per-object settings (e.g. `layer_height`) are skipped with a warning.
+- For percent settings, a plain number means percent: `fill_density = 50` is written as `50%`.
+- Only 3MF export carries the modifiers; F6 and the other formats ignore them. A model with
+  modifiers is exported as a single object. The target is **PrusaSlicer**; OrcaSlicer and
+  Bambu Studio are not supported.
+- The part of the model inside the region is highlighted in the preview (F5), camera images and
+  drawings with *Fill colors*. To hide it, use *View → Show Slicer Modifiers*,
+  `camera(..., show_modifiers = false)` or `modifiers=off` in `// @sheet`. Use
+  `#slicer_modifier(...)` to show the whole region shape.
 
 ## Extended CLI
 
@@ -137,7 +206,7 @@ In addition to standard OpenSCAD (`-o out.stl`, `--camera`, `-D`, …):
 | `--all-model-views` | exports **every `view()`** in the model, one file per view |
 | `--default-model-views` | exports only the views that **opted in to the given export in the model**: `camera_export=true` for `--export-cameras`, `drawings_export=true` for `--export-drawing`, `model_export=true` for `-o`. The view tag is always in the file name. If no view is marked → a warning and no output (not an error, so that a CI matrix does not fail) |
 | `--list-model-views[=text\|json]` | lists the model's views and their flags, then exits (parse only) — for a **CI matrix job** |
-| `--export-drawing <prefix>` | **technical drawing** (orthographic views + dimensions + sections) of the selected views → `<prefix>[_view].<fmt>`. `--drawing-format svg\|pdf\|png\|dxf` (default svg), `--drawing-dpi N` = PNG resolution (default 96; reduced for a huge sheet so that the PNG does not exceed 32000 px per side / 2^28 px). The sheet always expands to fit **everything drawn** (dimensions, labels, freely placed details/sections); nothing is cropped. Honors `--model-view`/`--all-model-views`. Needs Qt + offscreen rendering (run under `xvfb-run`) |
+| `--export-drawing <prefix>` | **technical drawing** (orthographic views + dimensions + sections) of the selected views → `<prefix>[_view].<fmt>`. `--drawing-format svg\|pdf\|png\|dxf` (default svg), `--drawing-dpi N` = PNG resolution (default 96; reduced for a huge sheet so that the PNG does not exceed 32000 px per side / 2^28 px). The sheet always expands to fit **everything drawn** (dimensions, labels, freely placed details/sections); nothing is cropped. Honors `--model-view`/`--all-model-views`. Needs Qt and an X display (without one, run under `xvfb-run`) |
 | `-o model.obj` | OBJ **+ a companion `.mtl`** with colors from `color()` (for Blender) |
 
 In a batch, the view tag is inserted into the output name: `out.stl` → `out_pcb.stl`,
@@ -183,7 +252,7 @@ Examples:
 
 ```bash
 # render all cameras
-openscad model.scad --export-cameras out_
+openscad model.scad --export-cameras out                     # out_<name>.png
 
 # one view to STL / all views at once
 openscad model.scad --model-view pcb            -o pcb.stl
@@ -193,7 +262,8 @@ openscad model.scad --all-model-views           -o out.stl   # -> out_<view>.stl
 # colored OBJ for Blender
 openscad model.scad -o model.obj
 
-# technical drawing (dimensions!) to SVG/PNG — under xvfb (needs Qt + offscreen)
+# technical drawing (dimensions!) to SVG/PNG — needs Qt and an X display; without one use xvfb-run
+# (QT_QPA_PLATFORM=offscreen is not enough, it crashes)
 xvfb-run -a openscad model.scad --export-drawing out --model-view pcb           # out_pcb.svg
 xvfb-run -a openscad model.scad --export-drawing out --all-model-views --drawing-format pdf
 
@@ -206,6 +276,9 @@ xvfb-run -a openscad model.scad --export-drawing dwg --default-model-views     #
 openscad model.scad --list-model-views          # pcb<TAB>drawings_export,model_export
 openscad model.scad --list-model-views=json | jq -r '.[]|select(.camera_export)|.path'
 ```
+
+Using the fork from a Claude Code session on your own model:
+[`doc/modeling-with-claude.md`](doc/modeling-with-claude.md).
 
 A ready-made workflow template: [`doc/ci/render-views.yml`](doc/ci/render-views.yml)
 (deliberately **not** in `.github/workflows/`, so that it does not run in this repo —
@@ -229,7 +302,7 @@ cmake --build build -j"$(nproc)"
   **camera/PNG rendering stops working**; only the geometry outputs remain
   (STL/OFF/3MF/OBJ/CSG/DXF/SVG) + `--model-view`/`--all-model-views`.
 - Camera rendering needs a **GL context** → in CI, run it under `xvfb-run` (Mesa/EGL with
-  a GLX fallback), e.g. `xvfb-run -a openscad --export-cameras out_ model.scad`.
+  a GLX fallback), e.g. `xvfb-run -a openscad --export-cameras out model.scad`.
 - Interactive drawings/dimensions and the GUI view selector are part of the GUI → not
   available in headless builds; batch export of views with `--model-view` works.
 
