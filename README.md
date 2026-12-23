@@ -1,239 +1,249 @@
-# OpenSCAD — rozšíření (fork `cam_and_drawings`)
+# OpenSCAD — extensions (fork `cam_and_drawings`)
 
-Tenhle fork přidává do OpenSCADu **kamery v modelu**, **technické výkresy s kótami**,
-**přepínatelné pohledy (stavy sestavy)**, **ohyb geometrie** a **barevný export**.
-Všechno se definuje přímo v `.scad` a aktualizuje se se změnou modelu. Detailní
-návrh a stav viz [`ROADMAP.md`](ROADMAP.md); orientace v kódu [`CLAUDE.md`](CLAUDE.md).
+This fork adds **in-model cameras**, **technical drawings with dimensions**,
+**switchable views (assembly states)**, **geometry bending** and **color export**
+to OpenSCAD. Everything is defined directly in the `.scad` file and updates as the
+model changes. For the detailed design and status see [`ROADMAP.md`](ROADMAP.md),
+for a guide to the code see [`CLAUDE.md`](CLAUDE.md) (both in Czech).
 
-## Cheatsheet — co fork přidává
+## Cheatsheet — what the fork adds
 
-**Nové moduly ve zdrojáku** (neviditelné „markery", nerozbijí render/export):
+**New modules in the source** (invisible "markers" that do not break render/export):
 
-| modul | k čemu | hlavní argumenty |
+| module | purpose | main arguments |
 |---|---|---|
-| `camera(...)` | kamera v modelu → offscreen render (PNG, i s barvami) | `focal`,`sensor` **nebo** `fov`; `width`,`height`; `name`; `projection="perspective"\|"orthogonal"`; `marker` |
-| `dimref(...)` | kotva kóty (klikací bod pro rozměr) | `name`; `d=`/`r=` (⌀/R hodnota); `kvota=` (auto-pár podle jména) |
-| `section(...)` | rovina řezu pro výkres (řez = lokální XY, pohled +Z) | `name`; `flip`; `hatch` (rozteč šraf) |
-| `label(...)` | 3D textový popisek s odkazovou čárou | `name`; `text` |
-| `view(...) { ... }` | **přepínatelný pohled / stav** modelu | `name` |
-| `bend(...) { ... }` | ohyb geometrie i importovaného STL kolem osy ‖ Y | `at`,`r`,`angle`; `xlim`,`ylim`,`zlim` (maska) |
+| `camera(...)` | camera in the model → offscreen render (PNG, including colors) | `focal`,`sensor` **or** `fov`; `width`,`height`; `name`; `projection="perspective"\|"orthogonal"`; `marker` |
+| `dimref(...)` | dimension anchor (clickable point for a dimension) | `name`; `d=`/`r=` (⌀/R value); `kvota=` (automatic pairing by name) |
+| `section(...)` | section plane for a drawing (cut = local XY, looking along +Z) | `name`; `flip`; `hatch` (hatch spacing) |
+| `label(...)` | 3D text label with a leader line | `name`; `text` |
+| `view(...) { ... }` | **switchable view / state** of the model | `name` |
+| `bend(...) { ... }` | bends geometry, including imported STL, around an axis ‖ Y | `at`,`r`,`angle`; `xlim`,`ylim`,`zlim` (mask) |
 
-**Anotace v komentářích** (spravuje je GUI — klikáním/tažením ve výkresu; píšou se
-samy do zdrojáku): `// @dim` (kóta), `// @sheet` (nastavení listu), `// @detail`
-(výřez ve větším měřítku), `// @label` (text popisku).
+**Comment annotations** (managed by the GUI — by clicking/dragging in the drawing; they
+are written to the source automatically): `// @dim` (dimension), `// @sheet` (sheet
+settings), `// @detail` (enlarged detail view), `// @label` (label text).
 
-**Nové CLI:** `--export-cameras <prefix>`, `--model-view <cesta>`,
-`--all-model-views` (viz [Rozšířené CLI](#rozšířené-cli) níže).
+**New CLI options:** `--export-cameras <prefix>`, `--model-view <path>`,
+`--all-model-views` (see [Extended CLI](#extended-cli) below).
 
-**Barevný export:** `-o model.obj` zapíše i sesterský `.mtl` (barvy z `color()`),
-takže je přečte Blender; OFF/3MF barvy zachovají taky.
+**Color export:** `-o model.obj` also writes a companion `.mtl` (colors from `color()`),
+so Blender can read them; OFF/3MF preserve colors too.
 
 
 <img width="1678" height="1048" alt="openscad_cam_and_drawings" src="https://github.com/user-attachments/assets/1e412a96-f9d1-4be7-9609-59a8a267944f" />
 
 ---
 
-## Kamery v modelu — `camera()`
+## In-model cameras — `camera()`
 
-Kamera je bod v modelu (pozici a natočení dědí z rodičovských transformací),
-který nese parametry objektivu a rozlišení. GUI dok **„Cameras"** z každé
-`camera()` vyrenderuje offscreen snímek (tlačítko *Save PNG*), včetně barev z
-`color()`. V hlavním 3D pohledu se kamery kreslí jako drátěné frustumy (skryté v F6).
+A camera is a point in the model (it inherits its position and orientation from the
+parent transformations) that carries lens and resolution parameters. The **"Cameras"**
+GUI dock renders an offscreen image from each `camera()` (*Save PNG* button), including
+colors from `color()`. In the main 3D view, cameras are drawn as wireframe frustums
+(hidden in F6).
 
 ```scad
 translate([50, 50, 60]) rotate([0,0,135]) rotate([45,0,0])
     camera(name = "hero", focal = 35, sensor = 24, width = 1920, height = 1080);
 
-camera(name = "top", projection = "orthogonal", marker = 40);   // ohnisko lze i přes fov=
+camera(name = "top", projection = "orthogonal", marker = 40);   // the lens can also be set with fov=
 ```
 
-Objektiv zadáš buď `focal`+`sensor` (svislý FOV se dopočítá), nebo přímo `fov`.
-`marker` = délka frustumu v mm (default auto). Headless dávkový render: `--export-cameras`.
+Specify the lens either with `focal`+`sensor` (the vertical FOV is computed) or directly
+with `fov`. `marker` = frustum length in mm (default: auto). For headless batch
+rendering use `--export-cameras`.
 
-## Technické výkresy a kóty — `dimref()`, `section()`, `label()` + dok „Drawing"
+## Technical drawings and dimensions — `dimref()`, `section()`, `label()` + the "Drawing" dock
 
-Dok **„Drawing"** je WYSIWYG vektorového výkresu: standardní ISO-E pohledy
-(nárys/bokorys/půdorys/…), řezy, detaily, kóty a popisky na jednom listu; co vidíš,
-to se vyexportuje (SVG/DXF přes *Save Sheet*).
+The **"Drawing"** dock is a WYSIWYG vector drawing: standard ISO-E views
+(front/side/top/…), sections, details, dimensions and labels on a single sheet; what you
+see is what gets exported (SVG/DXF via *Save Sheet*).
 
-- **`dimref("A")`** je kotva rozměru. Ve výkresu (nebo v 3D po F6) klikneš dvě
-  kotvy → do zdrojáku se zapíše `// @dim A B proj=front`. Kótu pak **taháš myší**
-  (odsazení), otáčíš (⌀/R), dvojklikem edituješ (label/přesnost/šipky/projekce).
-  - `dimref("A", d=8)` (nebo `r=`) nese hodnotu pro **průměr/poloměr**;
-    `dimref("A", kvota="width")` spáruje dvě stejnojmenné kotvy automaticky.
-  - Typy kót: délka, ⌀/R, úhel (`// @dim angle V A B`), řetěz/kontinuální
+- **`dimref("A")`** is a dimension anchor. Click two anchors in the drawing (or in 3D
+  after F6) → `// @dim A B proj=front` is written to the source. You can then **drag the
+  dimension with the mouse** (offset), rotate it (⌀/R), and double-click to edit it
+  (label/precision/arrows/projection).
+  - `dimref("A", d=8)` (or `r=`) carries the value for a **diameter/radius**;
+    `dimref("A", kvota="width")` automatically pairs two anchors with the same `kvota`
+    name.
+  - Dimension types: length, ⌀/R, angle (`// @dim angle V A B`), chain/continuous
     (`// @dim chain A B C…`).
-- **`section("A")`** definuje rovinu řezu (rovina = lokální XY, pohled podél +Z);
-  `flip` obrátí, `hatch` řídí šrafy. Ve výkresu se řez vykreslí jako dlaždice
-  „Řez A–A" i s čárou řezu v odpovídajícím pohledu.
-- **`label("A", text="Motor mount")`** je 3D textový popisek s odkazovou čárou;
-  funguje ve výkrese i ve snímcích kamer.
-- **`// @sheet`** nese nastavení listu (zapnuté pohledy, měřítko, mezery, výplň),
-  **`// @detail`** výřez ve větším měřítku. Obojí spravuje dok, píše se do zdrojáku.
+- **`section("A")`** defines a section plane (plane = local XY, looking along +Z);
+  `flip` reverses it, `hatch` controls the hatching. In the drawing, the section is
+  rendered as a "Section A–A" tile, with the cutting line shown in the corresponding view.
+- **`label("A", text="Motor mount")`** is a 3D text label with a leader line;
+  it works both in drawings and in camera images.
+- **`// @sheet`** carries the sheet settings (enabled views, scale, spacing, fill),
+  **`// @detail`** an enlarged detail view. Both are managed by the dock and written to
+  the source.
 
-Kóty/popisky jsou komentáře → přepočítají se bez F6 (geometrie se nemění).
+Dimensions and labels are comments → they are recomputed without F6 (the geometry does
+not change).
 
-## Přepínatelné pohledy / stavy — `view()`
+## Switchable views / states — `view()`
 
-`view("jméno"){ … }` je **přepínatelný stav modelu**. V GUI je nahoře v liště
-rozbalovací **přepínač pohledů**; přepnutím se model přepočítá a 3D náhled,
-kamery i výkres ukážou zvolený pohled. V headless se pohled volí přes `--model-view`.
+`view("name"){ … }` is a **switchable state of the model**. The GUI has a drop-down
+**view selector** in the top toolbar; switching it re-evaluates the model, and the 3D
+preview, cameras and drawing all show the selected view. In headless mode, select a view
+with `--model-view`.
 
 ```scad
-base();                       // společné: mimo view() = vidět vždy
+base();                       // common: outside view() = always visible
 
 view("pcb")      pcb();
-view("kryt")     housing();
+view("cover")    housing();
 
-view("assembly") {            // celek; lze vnořit varianty
+view("assembly") {            // the whole assembly; variants can be nested
     housing();
     pcb();
-    view("exploded")          // "assembly/exploded" = celek + rozklad
+    view("exploded")          // "assembly/exploded" = assembly + exploded parts
         translate([0,0,30]) lid();
 }
 ```
 
-Pravidla: jeden aktivní pohled; zobrazí se **společná geometrie + zvolený pohled a
-jeho předci** (vnořené pohledy se **hromadí dolů**). Default = **root** (jen společné
-= chování jako bez `view()`, plná zpětná kompatibilita). Kóty/`// @sheet` psané
-uvnitř bloku patří tomu pohledu; kóta se kreslí, jen když je její pohled na aktivní
-cestě. Řídí se přes speciální proměnnou `$view` (vektor jmen; běžně ji nenastavuješ ručně).
+Rules: one view is active at a time; the model shows the **common geometry + the selected
+view and its ancestors** (nested views **accumulate downwards**). The default is the
+**root** (common geometry only = same behavior as without `view()`, fully backward
+compatible). Dimensions/`// @sheet` written inside a block belong to that view; a
+dimension is drawn only when its view is on the active path. This is controlled by the
+special variable `$view` (a vector of names; you normally do not set it by hand).
 
-## Ohyb geometrie — `bend()`
+## Geometry bending — `bend()`
 
-`bend()` ohne své děti (**i importované STL** — nelineárně, pod úrovní meshe)
-kolem osy rovnoběžné s Y. Materiál `x < at` stojí, pásmo `[at, at+r·|angle|]` se
-navine na oblouk o poloměru `r`, zbytek jede tuze za ním. `angle > 0` zvedá k +Z.
+`bend()` bends its children (**including imported STL** — nonlinearly, at the mesh level)
+around an axis parallel to Y. Material at `x < at` stays put, the band
+`[at, at+r·|angle|]` is wrapped onto an arc of radius `r`, and the rest follows it
+rigidly. `angle > 0` lifts towards +Z.
 
 ```scad
 bend(at = 20, r = 5, angle = 90)
     import("flex_pcb.stl");
 
-bend(at = 0, r = 3, angle = 45, xlim = [10, 40])   // maskou omez, co se ohýbá
+bend(at = 0, r = 3, angle = 45, xlim = [10, 40])   // use a mask to limit what is bent
     children();
 ```
 
-Maska `xlim`/`ylim`/`zlim` vymezí, co se deformuje (víc ohybů na různých místech
-desky je nezávislých); zbytek se klasifikuje podle souvislosti meshe.
+The `xlim`/`ylim`/`zlim` mask limits what is deformed (multiple bends in different places
+on a board are independent); the rest is classified by mesh connectivity.
 
-## Rozšířené CLI
+## Extended CLI
 
-Nad rámec standardního OpenSCADu (`-o out.stl`, `--camera`, `-D`, …):
+In addition to standard OpenSCAD (`-o out.stl`, `--camera`, `-D`, …):
 
-| přepínač | co dělá |
+| option | what it does |
 |---|---|
-| `--export-cameras <prefix>` | dávkový render **všech `camera()`** → `<prefix>_<jméno>.png`. Respektuje výběr pohledů: `--model-view A` renderuje i kamery uvnitř `view("A")`; `--all-model-views` projede všechny pohledy (tag pohledu ve jméně) |
-| `--model-view <cesta>` | zvolí aktivní pohled; vnořený jako cesta `assembly/exploded`. **Opakovatelný** = dávka vybraných pohledů (soubor na pohled). Jediný `--model-view` nechává `-o` beze změny |
-| `--all-model-views` | vyexportuje **každý `view()`** v modelu, jeden soubor na pohled |
-| `--default-model-views` | vyexportuje jen pohledy, které si o daný export **řekly v modelu**: `camera_export=true` pro `--export-cameras`, `drawings_export=true` pro `--export-drawing`, `model_export=true` pro `-o`. Vždy tag pohledu ve jméně. Když není označen žádný pohled → varování a nic (ne chyba, aby CI matice nespadla) |
-| `--list-model-views[=text\|json]` | vypíše pohledy modelu a jejich vlajky a skončí (jen parsuje) — pro **matrix job v CI** |
-| `--export-drawing <prefix>` | **technický výkres** (ortho pohledy + kóty + řezy) zvolených pohledů → `<prefix>[_pohled].<fmt>`. `--drawing-format svg\|pdf\|png\|dxf` (default svg), `--drawing-dpi N` = rozlišení PNG (default 96; u obřího listu se sníží, aby PNG nepřesáhlo 32000 px na stranu / 2^28 px). List se vždy roztáhne na **všechno nakreslené** (kóty, popisky, volně umístěné detaily/řezy), nic se neořízne. Respektuje `--model-view`/`--all-model-views`. Potřebuje Qt + offscreen (běž pod `xvfb-run`) |
-| `-o model.obj` | OBJ **+ sesterský `.mtl`** s barvami z `color()` (pro Blender) |
+| `--export-cameras <prefix>` | batch render of **all `camera()` markers** → `<prefix>_<name>.png`. Honors view selection: `--model-view A` also renders cameras inside `view("A")`; `--all-model-views` goes through all views (view tag in the file name) |
+| `--model-view <path>` | selects the active view; a nested view is given as a path, `assembly/exploded`. **Repeatable** = batch of selected views (one file per view). A single `--model-view` leaves the `-o` name unchanged |
+| `--all-model-views` | exports **every `view()`** in the model, one file per view |
+| `--default-model-views` | exports only the views that **opted in to the given export in the model**: `camera_export=true` for `--export-cameras`, `drawings_export=true` for `--export-drawing`, `model_export=true` for `-o`. The view tag is always in the file name. If no view is marked → a warning and no output (not an error, so that a CI matrix does not fail) |
+| `--list-model-views[=text\|json]` | lists the model's views and their flags, then exits (parse only) — for a **CI matrix job** |
+| `--export-drawing <prefix>` | **technical drawing** (orthographic views + dimensions + sections) of the selected views → `<prefix>[_view].<fmt>`. `--drawing-format svg\|pdf\|png\|dxf` (default svg), `--drawing-dpi N` = PNG resolution (default 96; reduced for a huge sheet so that the PNG does not exceed 32000 px per side / 2^28 px). The sheet always expands to fit **everything drawn** (dimensions, labels, freely placed details/sections); nothing is cropped. Honors `--model-view`/`--all-model-views`. Needs Qt + offscreen rendering (run under `xvfb-run`) |
+| `-o model.obj` | OBJ **+ a companion `.mtl`** with colors from `color()` (for Blender) |
 
-Tag pohledu se u dávky vkládá do jména výstupu: `out.stl` → `out_pcb.stl`,
-`out_assembly_exploded.stl`. Totéž platí pro `--summary-file` (každý pohled má
-vlastní JSON) a `-d deps.d` uvádí skutečně zapsaná jména souborů.
+In a batch, the view tag is inserted into the output name: `out.stl` → `out_pcb.stl`,
+`out_assembly_exploded.stl`. The same applies to `--summary-file` (each view has its own
+JSON), and `-d deps.d` lists the file names actually written.
 
-Jména pohledů a kamer se ve jménech souborů **sanitizují**: diakritika se
-přepíše na ASCII, mezery a jiné znaky mimo `[A-Za-z0-9._-]` na `_`
-(`view("Přední díl")` → `out_Predni_dil.svg`, `camera(name="Pohled zepředu")` →
-`cam_Pohled_zepredu.png`). Když se dvě jména sanitizují na stejný tag, druhý
-dostane příponu `_2`. `<prefix>` zadaný uživatelem zůstává beze změny.
+View and camera names are **sanitized** in file names: diacritics are transliterated to
+ASCII, and spaces and other characters outside `[A-Za-z0-9._-]` become `_`
+(`view("Café table")` → `out_Cafe_table.svg`, `camera(name="Front view")` →
+`cam_Front_view.png`). If two names sanitize to the same tag, the second one gets the
+suffix `_2`. The `<prefix>` you supply is left unchanged.
 
-Přednost při výběru pohledů: `--all-model-views` > `--model-view` >
-`--default-model-views` (kombinace = varování, že se `--default-model-views`
-ignoruje).
+Precedence for view selection: `--all-model-views` > `--model-view` >
+`--default-model-views` (combining them = a warning that `--default-model-views` is
+ignored).
 
-### Které pohledy exportovat (vlajky v modelu)
+### Which views to export (flags in the model)
 
-Každý `view()` si může říct, do kterých dávkových exportů patří — tři nezávislé
-volitelné parametry, všechny default `false`:
+Each `view()` can declare which batch exports it belongs to — three independent optional
+parameters, all `false` by default:
 
 ```scad
-view(name = "assembly", camera_export = true)                      { … }  // jen snímky kamer
-view(name = "celek",    drawings_export = true)                    { … }  // jen výkres
-view(name = "pcb",      drawings_export = true, model_export = true) { … } // výkres + STL
-view(name = "debug")                                               { … }  // nic
+view(name = "assembly", camera_export = true)                      { … }  // camera images only
+view(name = "whole",    drawings_export = true)                    { … }  // drawing only
+view(name = "pcb",      drawings_export = true, model_export = true) { … } // drawing + STL
+view(name = "debug")                                               { … }  // nothing
 ```
 
-Vlajky se čtou z AST, takže musí být **literál** `true`/`false` — hodnota
-spočítaná z proměnné se pro výběr pohledů čte jako `false`.
+The flags are read from the AST, so they must be a **literal** `true`/`false` — a value
+computed from a variable is read as `false` for view selection.
 
-Jméno pohledu je **label, ne identita**: aktivní jsou *všechny* bloky s tím
-jménem naráz (modul volaný 2×, každá iterace `for`, dva bloky stejného jména).
-Enumerace pohledů to respektuje — projde i těla volaných uživatelských modulů
-(včetně modulů z `use <lib.scad>`) a obě větve `if`/`else`, a každou **cestu
-pohledu vypíše/vyexportuje jen jednou**. Modul volaný uvnitř `view("outer")` dá
-zanořenou cestu `outer/<jeho pohled>`.
+A view name is a **label, not an identity**: *all* blocks with that name are active at once
+(a module called twice, every `for` iteration, two blocks with the same name). View
+enumeration respects this — it also walks the bodies of called user modules (including
+modules from `use <lib.scad>`) and both `if`/`else` branches, and **lists/exports each view
+path only once**. A module called inside `view("outer")` yields the nested path
+`outer/<its view>`.
 
-> **Pozor:** `--view` zůstává původní přepínač zobrazení viewportu (axes/edges/…);
-> výběr pohledů modelu je proto `--model-view`.
+> **Note:** `--view` remains the original viewport display option (axes/edges/…);
+> model view selection is therefore `--model-view`.
 
-Příklady:
+Examples:
 
 ```bash
-# render všech kamer
+# render all cameras
 openscad model.scad --export-cameras out_
 
-# jeden pohled do STL / všechny pohledy naráz
+# one view to STL / all views at once
 openscad model.scad --model-view pcb            -o pcb.stl
 openscad model.scad --model-view assembly/exploded -o exploded.stl
-openscad model.scad --all-model-views           -o out.stl   # -> out_<pohled>.stl
+openscad model.scad --all-model-views           -o out.stl   # -> out_<view>.stl
 
-# barevný OBJ pro Blender
+# colored OBJ for Blender
 openscad model.scad -o model.obj
 
-# technický výkres (kóty!) do SVG/PNG — pod xvfb (potřebuje Qt + offscreen)
+# technical drawing (dimensions!) to SVG/PNG — under xvfb (needs Qt + offscreen)
 xvfb-run -a openscad model.scad --export-drawing out --model-view pcb           # out_pcb.svg
 xvfb-run -a openscad model.scad --export-drawing out --all-model-views --drawing-format pdf
 
-# CI: jen to, co si model označil (viz vlajky výše)
+# CI: only what the model has marked (see flags above)
 openscad model.scad -o out.stl                --default-model-views  # model_export
 xvfb-run -a openscad model.scad --export-cameras cam --default-model-views     # camera_export
 xvfb-run -a openscad model.scad --export-drawing dwg --default-model-views     # drawings_export
 
-# výčet pohledů pro matrix job
+# list views for a matrix job
 openscad model.scad --list-model-views          # pcb<TAB>drawings_export,model_export
 openscad model.scad --list-model-views=json | jq -r '.[]|select(.camera_export)|.path'
 ```
 
-Hotová šablona workflow: [`doc/ci/render-views.yml`](doc/ci/render-views.yml)
-(schválně **není** v `.github/workflows/`, aby se nespouštěla v tomto repu —
-zkopíruj si ji do svého projektu s modelem).
+A ready-made workflow template: [`doc/ci/render-views.yml`](doc/ci/render-views.yml)
+(deliberately **not** in `.github/workflows/`, so that it does not run in this repo —
+copy it into your own project alongside your model).
 
-### Headless build (pro CI / GitHub Actions)
+### Headless build (for CI / GitHub Actions)
 
-CLI + rozšíření modelu (`view()`, `--model-view`, `--export-cameras`, geometrické
-exporty) běží i **bez Qt GUI**, výrazně menší a s málo závislostmi. Doporučená
-varianta nechává **OpenGL zapnuté**, aby fungoval **render kamer**:
+The CLI + model extensions (`view()`, `--model-view`, `--export-cameras`, geometry
+exports) also run **without the Qt GUI**, in a much smaller build with few dependencies.
+The recommended variant keeps **OpenGL enabled** so that **camera rendering** works:
 
 ```bash
 cmake -B build -G Ninja -DEXPERIMENTAL=1 -DCMAKE_BUILD_TYPE=Release -DHEADLESS=ON
 cmake --build build -j"$(nproc)"
 ```
 
-- `-DHEADLESS=ON` vypustí Qt GUI frontend (doky Cameras/Drawing, editor). **Bez
-  Qt**, ~50 knihoven místo ~120; render kamer (`--export-cameras`, `-o *.png`)
-  **funguje** přes offscreen GL (`OffscreenView`).
-- `-DNULLGL=ON` (navíc) vypustí i OpenGL → **nejmíň** závislostí, ale **render
-  kamer/PNG přestane fungovat**; zbydou jen geometrické výstupy
+- `-DHEADLESS=ON` leaves out the Qt GUI frontend (Cameras/Drawing docks, editor). **No
+  Qt**, ~50 libraries instead of ~120; camera rendering (`--export-cameras`, `-o *.png`)
+  **works** through offscreen GL (`OffscreenView`).
+- `-DNULLGL=ON` (in addition) also leaves out OpenGL → the **fewest** dependencies, but
+  **camera/PNG rendering stops working**; only the geometry outputs remain
   (STL/OFF/3MF/OBJ/CSG/DXF/SVG) + `--model-view`/`--all-model-views`.
-- Render kamer potřebuje **GL kontext** → v CI spouštěj pod `xvfb-run` (Mesa/EGL
-  fallback na GLX), např. `xvfb-run -a openscad --export-cameras out_ model.scad`.
-- Interaktivní výkresy/kóty a GUI přepínač pohledů jsou součást GUI → v headless
-  nejsou; dávkový export pohledů přes `--model-view` funguje.
+- Camera rendering needs a **GL context** → in CI, run it under `xvfb-run` (Mesa/EGL with
+  a GLX fallback), e.g. `xvfb-run -a openscad --export-cameras out_ model.scad`.
+- Interactive drawings/dimensions and the GUI view selector are part of the GUI → not
+  available in headless builds; batch export of views with `--model-view` works.
 
-**Přenositelné AppImage** — dvě varianty přes `scripts/make-appimage.sh` (Docker,
+**Portable AppImage** — two variants via `scripts/make-appimage.sh` (Docker,
 Ubuntu 22.04 → glibc 2.35):
 
 ```bash
-scripts/make-appimage.sh              # plná GUI verze
-scripts/make-appimage.sh --headless   # CLI + GL (bez Qt GUI), přípona _headless
+scripts/make-appimage.sh              # full GUI version
+scripts/make-appimage.sh --headless   # CLI + GL (no Qt GUI), suffix _headless
 ```
 
 ---
 
-<sub>⬆ Výše je dokumentace tohoto forku. Níže následuje původní (upstream) README OpenSCADu.</sub>
+<sub>⬆ The documentation above covers this fork. The original (upstream) OpenSCAD README follows below.</sub>
 
 ---
 
