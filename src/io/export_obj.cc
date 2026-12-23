@@ -34,7 +34,6 @@
 #include <string>
 #include <vector>
 
-#include "Feature.h"
 #include "geometry/Geometry.h"
 #include "geometry/PolySet.h"
 #include "geometry/PolySetUtils.h"
@@ -68,9 +67,7 @@ void export_obj(const std::shared_ptr<const Geometry>& geom, std::ostream& outpu
     // See: https://github.com/openscad/openscad/issues/5993
     out = PolySetUtils::tessellate_faces(*out);
   }
-  if (Feature::ExperimentalPredictibleOutput.is_enabled()) {
-    out = createSortedPolySet(*out);
-  }
+  out = createSortedPolySet(*out);
 
   // Only emit materials when we have somewhere to write the .mtl (i.e. a real
   // output file, not stdout) AND the geometry actually carries per-face colors.
@@ -84,7 +81,7 @@ void export_obj(const std::shared_ptr<const Geometry>& geom, std::ostream& outpu
   }
 
   for (const auto& v : out->vertices) {
-    output << "v " << v[0] << " " << v[1] << " " << v[2] << "\n";
+    output << "v " << formatExportVector(v) << "\n";
   }
 
   if (!has_color) {
