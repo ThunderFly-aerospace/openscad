@@ -25,7 +25,7 @@ OS=<fork>/scripts/openscad-headless.sh; OUT=$(mktemp -d)
 $OS model.scad --list-model-views                                   # which views exist
 $OS model.scad --model-view NAME -o $OUT/m.stl --summary all        # geometry, bounding box
 $OS model.scad --model-view NAME --export-cameras $OUT/cam          # images from camera() markers
-$OS model.scad --model-view NAME -o $OUT/p.png --autocenter --viewall --imgsize 1000,800   # no camera() needed
+$OS model.scad --model-view NAME --export-cameras $OUT/cam --standard-views --imgsize 1000,800  # + top, front, right, iso; no camera() needed
 $OS model.scad --model-view NAME --export-drawing $OUT/dwg --drawing-format png            # dimensions
 ```
 
@@ -33,9 +33,15 @@ $OS model.scad --model-view NAME --export-drawing $OUT/dwg --drawing-format png 
 2. Read all of the output: rc is 0 even with `WARNING` (unknown module/variable, torn `bend()`, skipped slicer
    key). Add `--hardwarnings` to make the first warning fail the run.
 3. Look at the PNG, do not judge the geometry from the code alone.
+4. Need several angles? Do not run `-o p.png --camera ...` repeatedly, each run computes the model again.
+   Use one `--export-cameras $OUT/cam --standard-views` run; for custom angles see "Many images from one
+   evaluation" in `<fork>/README.md`.
 
 ## Things that go wrong
 
+- `--export-cameras` ignores `-o` and `-p`/`-P`: export geometry in a separate run, set variables with `-D`.
+  `--imgsize` applies only to `--standard-views`. With neither `camera()` nor `--standard-views`, nothing is
+  written and rc is still 0.
 - Without `--model-view` only the geometry **outside** `view()` is exported. If there is none: "Current top level
   object is empty", rc 1.
 - `// @dim`, `// @sheet`, `// @detail`, `// @label` comments are drawing data written by the GUI, and a dimension

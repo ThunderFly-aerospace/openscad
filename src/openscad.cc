@@ -726,10 +726,51 @@ int list_model_views(const std::string& rawInput, bool asJson)
   return 0;
 }
 
+// Fixed directions for --standard-views; rot is as in --camera / $vpr.
+struct StandardView {
+  const char *name;
+  std::array<double, 3> rot;
+};
+
+constexpr std::array<StandardView, 7> standardViews{{
+  {"top", {0, 0, 0}},
+  {"bottom", {180, 0, 0}},
+  {"front", {90, 0, 0}},
+  {"back", {90, 0, 180}},
+  {"left", {90, 0, 270}},
+  {"right", {90, 0, 90}},
+  {"iso", {55, 0, 25}},
+}};
+
+constexpr const char *defaultStandardViews = "top,front,right,iso";
+
+// Resolve the comma separated --standard-views value; throws std::invalid_argument
+// with the offending name.
+std::vector<StandardView> parseStandardViews(const std::string& value)
+{
+  std::vector<std::string> names;
+  boost::split(names, value, boost::is_any_of(","));
+  std::vector<StandardView> result;
+  for (const auto& name : names) {
+    if (name == "all") {
+      result.insert(result.end(), standardViews.begin(), standardViews.end());
+      continue;
+    }
+    const auto it = std::find_if(standardViews.begin(), standardViews.end(),
+                                 [&](const StandardView& v) { return name == v.name; });
+    if (it == standardViews.end()) throw std::invalid_argument(name);
+    result.push_back(*it);
+  }
+  return result;
+}
+
+// extraViews are rendered in addition to the camera() markers, with the image size
+// and projection of extraCamera.
 int export_cameras(const std::string& rawInput, const ViewOptions& viewOptions,
                    const std::string& prefix, const fs::path& original_path,
                    const std::vector<std::string>& modelViews, bool allModelViews,
-                   bool defaultModelViews)
+                   bool defaultModelViews, const std::vector<StandardView>& extraViews,
+                   const Camera& extraCamera)
 {
   const bool is_stdin = rawInput == "-";
   const std::string displayName = is_stdin ? "<stdin>" : rawInput;
@@ -819,9 +860,23 @@ int export_cameras(const std::string& rawInput, const ViewOptions& viewOptions,
       }
       ++index;
     }
+    for (const auto& view : extraViews) {
+      Camera camera = extraCamera;
+      camera.setVpr(view.rot[0], view.rot[1], view.rot[2]);
+      const std::string outfile =
+        uniqueFilename(prefix + vtag + "_" + view.name, usedOutfiles) + ".png";
+      auto glview = render_standard_view(tree, viewOptions, camera);
+      if (!glview || !glview->save(outfile.c_str())) {
+        LOG("Failed to render standard view '%1$s'.", view.name);
+        ++failures;
+      } else {
+        LOG("Exported standard view '%1$s' to %2$s", view.name, outfile);
+      }
+    }
   }
-  if (camerasSeen == 0 && !specs.empty()) {
-    LOG("No camera() markers found in '%1$s'.", displayName);
+  if (camerasSeen == 0 && extraViews.empty() && !specs.empty()) {
+    LOG("No camera() markers found in '%1$s'. Use --standard-views to render it without them.",
+        displayName);
   }
   return failures ? 1 : 0;
 }
@@ -1155,6 +1210,7 @@ void localization_init()
    --render and --preview take an optional value, and boost would take the next argument as that
    value, e.g. the input file in "--render file.scad". Unless the next argument is one of their
    known values, pass their (empty) implicit value explicitly as the next argument.
+   --standard-views takes its value only as "=value", so a bare one always gets the default.
  */
 static std::vector<std::string> optionalValuesAdjacent(int argc, char **argv)
 {
@@ -1165,6 +1221,7 @@ static std::vector<std::string> optionalValuesAdjacent(int argc, char **argv)
   };
   std::vector<std::string> args(argv + 1, argv + argc);
   for (size_t i = 0; i < args.size(); ++i) {
+    if (args[i] == "--standard-views") args[i] += std::string("=") + defaultStandardViews;
     auto it = knownValues.find(args[i]);
     if (it == knownValues.end()) continue;
     const auto& values = it->second;
@@ -1300,6 +1357,10 @@ int openscad_main(int argc, char **argv)
     ("imgsize", po::value<std::string>(), "=width,height of exported png")
     ("export-cameras", po::value<std::string>(),
       "=prefix -headless render of every camera() marker to <prefix>_<name>.png")
+    ("standard-views", po::value<std::string>()->implicit_value(defaultStandardViews),
+      "[=top,bottom,front,back,left,right,iso | all] with --export-cameras: also render these views, "
+      "framed to fit the whole model, to <prefix>_<view>.png; no camera() needed. Default "
+      "top,front,right,iso. Size and projection come from --imgsize and --projection")
     ("render", po::value<std::string>()->implicit_value(""),
       "for full geometry evaluation when exporting png")
     ("preview", po::value<std::string>()->implicit_value(""),
@@ -1602,6 +1663,11 @@ int openscad_main(int argc, char **argv)
     return rc;
   }
 
+  if (vm.count("standard-views") && !vm.count("export-cameras")) {
+    LOG(message_group::Error, "--standard-views needs --export-cameras <prefix>.");
+    return 1;
+  }
+
   // --export-cameras: standalone headless batch render of camera() markers.
   // Handled here (before the normal cmd-line/GUI split) because it produces one
   // PNG per camera under its own prefix and needs no -o output file.
@@ -1611,6 +1677,17 @@ int openscad_main(int argc, char **argv)
       LOG("--export-cameras requires exactly one input file.");
       return 1;
     }
+    std::vector<StandardView> extraViews;
+    if (vm.count("standard-views")) {
+      try {
+        extraViews = parseStandardViews(vm["standard-views"].as<std::string>());
+      } catch (const std::invalid_argument& e) {
+        LOG(message_group::Error,
+            "Unknown --standard-views name '%1$s'. Use top, bottom, front, back, left, right, iso or all.",
+            e.what());
+        return 1;
+      }
+    }
     parser_init();
     localization_init();
     try {
@@ -1618,7 +1695,7 @@ int openscad_main(int argc, char **argv)
         inputFiles[0], viewOptions, prefix, original_path,
         vm.count("model-view") ? vm["model-view"].as<std::vector<std::string>>()
                                : std::vector<std::string>{},
-        vm.count("all-model-views") > 0, vm.count("default-model-views") > 0);
+        vm.count("all-model-views") > 0, vm.count("default-model-views") > 0, extraViews, camera);
     } catch (const HardWarningException&) {
       rc = 1;
     }

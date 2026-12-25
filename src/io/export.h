@@ -372,6 +372,11 @@ std::unique_ptr<OffscreenView> prepare_preview(Tree& tree, const ViewOptions& op
 // marker (see collectCameras / CameraInfo). Colors from color() are preserved.
 std::unique_ptr<OffscreenView> render_camera_preview(Tree& tree, const ViewOptions& options,
                                                      const struct CameraInfo& info);
+// Render an offscreen preview framing the whole model from camera.object_rot (used
+// by --standard-views). Unlike prepare_preview() the model also fits the width of a
+// portrait image, and a model without visible geometry is an error (nullptr).
+std::unique_ptr<OffscreenView> render_standard_view(Tree& tree, const ViewOptions& options,
+                                                    Camera camera);
 // Configure an already-created GLView (renderer, camera pose/lens, clip planes,
 // view options) for an in-model camera() and paint it. Split out of
 // render_camera_preview so a GLView that reuses an existing GL context (the GUI's

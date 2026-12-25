@@ -24,7 +24,10 @@ for a guide to the code see [`CLAUDE.md`](CLAUDE.md).
 are written to the source automatically): `// @dim` (dimension), `// @sheet` (sheet
 settings), `// @detail` (enlarged detail view), `// @label` (label text).
 
-**New CLI options:** `--export-cameras <prefix>`, `--model-view <path>`,
+**Efficient for AI tools:** one run evaluates the model once and saves an image from every camera, see
+[Many images from one evaluation](#many-images-from-one-evaluation-useful-for-ai-tools-and-ci).
+
+**New CLI options:** `--export-cameras <prefix>`, `--standard-views`, `--model-view <path>`,
 `--all-model-views`, `--default-model-views`, `--list-model-views`, `--export-drawing <prefix>`
 (see [Extended CLI](#extended-cli) below).
 
@@ -54,6 +57,63 @@ camera(name = "top", projection = "orthogonal", marker = 40);   // the lens can 
 Specify the lens either with `focal`+`sensor` (the vertical FOV is computed) or directly
 with `fov`. `marker` = frustum length in mm (default: auto). For headless batch
 rendering use `--export-cameras`.
+
+### Many images from one evaluation (useful for AI tools and CI)
+
+`--export-cameras` renders **all cameras in a single run**: the model is parsed and evaluated once
+and the computed geometry is reused, so each further image costs little more than drawing it.
+Stock OpenSCAD takes one `--camera` per run, so every angle means computing the model again.
+An AI agent that checks its edits by looking at the model can therefore afford several angles
+after every change.
+
+The model does not have to contain any `camera()` or be modified. `--standard-views` adds views
+framed to fit the whole model:
+
+```bash
+scripts/openscad-headless.sh model.scad --export-cameras out --standard-views
+# out_top.png, out_front.png, out_right.png, out_iso.png
+scripts/openscad-headless.sh model.scad --export-cameras out --standard-views=iso,back --imgsize 1000,800
+```
+
+Available views: `top`, `bottom`, `front`, `back`, `left`, `right`, `iso`, or `all`. Image size and
+projection come from `--imgsize` and `--projection`. Any `camera()` in the model is rendered too.
+
+For close-ups and other custom angles, put cameras in a separate file that includes the model:
+
+```scad
+// shots.scad
+include <model.scad>
+
+shot_center = [20, 15, 5];   // point to look at
+shot_dist   = 140;           // camera distance from it
+
+module shot(name, rot)  // rot = the same angles as in --camera / $vpr
+    translate(shot_center) rotate(rot) translate([0, 0, shot_dist])
+        camera(name = name, fov = 30, width = 800, height = 600);
+
+shot("top",   [ 0, 0,   0]);
+shot("front", [90, 0,   0]);
+shot("right", [90, 0,  90]);
+shot("back",  [90, 0, 180]);
+shot("iso",   [55, 0,  25]);
+```
+
+```bash
+scripts/openscad-headless.sh shots.scad --export-cameras out   # out_top.png, out_front.png, ...
+```
+
+Measured on a small model whose geometry takes about 3 s to compute: six images from six separate
+`--camera` runs 22 s, six camera images in one run 3.8 s. The saving grows with the time
+the model needs to compute.
+
+- `include` shares names with the model: a variable or module of the same name in `shots.scad` overrides
+  the model's own and changes its geometry. Keep the names distinct (here `shot…`).
+- With several views (`--all-model-views` or a repeated `--model-view`) the model is evaluated once
+  per view, still in one run.
+- `--camera`, `--viewall`, `--autocenter`, `-o` and customizer sets (`-p`/`-P`) have no effect together
+  with `--export-cameras`; set variables with `-D`. The size of a `camera()` image comes from its
+  `width`/`height`, `--imgsize` applies only to standard views.
+- Without `--standard-views`, a model with no `camera()` writes nothing but the exit code is still 0.
 
 ## Technical drawings and dimensions — `dimref()`, `section()`, `label()` + the "Drawing" dock
 
@@ -202,6 +262,7 @@ In addition to standard OpenSCAD (`-o out.stl`, `--camera`, `-D`, …):
 | option | what it does |
 |---|---|
 | `--export-cameras <prefix>` | batch render of **all `camera()` markers** → `<prefix>_<name>.png`. Honors view selection: `--model-view A` also renders cameras inside `view("A")`; `--all-model-views` goes through all views (view tag in the file name) |
+| `--standard-views[=list]` | with `--export-cameras`: also renders views framed to fit the whole model, **no `camera()` needed** → `<prefix>_<view>.png`. `list` = `top,bottom,front,back,left,right,iso` or `all`; default `top,front,right,iso`. Uses `--imgsize` and `--projection`. If a `camera()` has the same name, the standard view gets the suffix `_2` |
 | `--model-view <path>` | selects the active view; a nested view is given as a path, `assembly/exploded`. **Repeatable** = batch of selected views (one file per view). A single `--model-view` leaves the `-o` name unchanged |
 | `--all-model-views` | exports **every `view()`** in the model, one file per view |
 | `--default-model-views` | exports only the views that **opted in to the given export in the model**: `camera_export=true` for `--export-cameras`, `drawings_export=true` for `--export-drawing`, `model_export=true` for `-o`. The view tag is always in the file name. If no view is marked → a warning and no output (not an error, so that a CI matrix does not fail) |

@@ -18,6 +18,7 @@
 #include "glview/Renderer.h"
 #include "io/export.h"
 #include "utils/camera_math.h"
+#include "utils/degree_trig.h"
 #include "utils/printutils.h"
 
 #ifndef NULLGL
@@ -39,6 +40,17 @@ namespace {
 void setupCamera(Camera& cam, const BoundingBox& bbox)
 {
   if (cam.viewall) cam.viewAll(bbox);
+}
+
+// Camera::viewAll() fits the vertical field of view only, so a portrait image crops
+// the sides. Move back until the narrower horizontal field of view fits as well.
+void fitWidth(Camera& cam)
+{
+  if (cam.pixel_width >= cam.pixel_height) return;
+  const double halfFov = cam.fov / 2;
+  const double aspect = static_cast<double>(cam.pixel_width) / cam.pixel_height;
+  const double halfWidthFov = atan_degrees(tan_degrees(halfFov) * aspect);
+  cam.viewer_distance *= sin_degrees(halfFov) / sin_degrees(halfWidthFov);
 }
 
 }  // namespace
@@ -84,7 +96,8 @@ bool export_png(const std::shared_ptr<const Geometry>& root_geom, const ViewOpti
   return true;
 }
 
-std::unique_ptr<OffscreenView> prepare_preview(Tree& tree, const ViewOptions& options, Camera& camera)
+static std::unique_ptr<OffscreenView> preparePreview(Tree& tree, const ViewOptions& options,
+                                                     Camera& camera, bool fit_width)
 {
   PRINTD("prepare_preview_common");
   CsgInfo csgInfo = CsgInfo();
@@ -121,6 +134,7 @@ std::unique_ptr<OffscreenView> prepare_preview(Tree& tree, const ViewOptions& op
 #ifdef ENABLE_OPENCSG
   const BoundingBox bbox = glview->getRenderer()->getBoundingBox();
   setupCamera(camera, bbox);
+  if (fit_width) fitWidth(camera);
 
   glview->setCamera(camera);
   OpenCSG::setContext(0);
@@ -131,6 +145,24 @@ std::unique_ptr<OffscreenView> prepare_preview(Tree& tree, const ViewOptions& op
   glview->setShowScaleProportional(options["scales"]);
   glview->setShowEdges(options["edges"]);
   glview->paintGL();
+  return glview;
+}
+
+std::unique_ptr<OffscreenView> prepare_preview(Tree& tree, const ViewOptions& options, Camera& camera)
+{
+  return preparePreview(tree, options, camera, false);
+}
+
+std::unique_ptr<OffscreenView> render_standard_view(Tree& tree, const ViewOptions& options,
+                                                    Camera camera)
+{
+  camera.viewall = true;
+  camera.autocenter = true;
+  auto glview = preparePreview(tree, options, camera, true);
+  if (glview && glview->getRenderer()->getBoundingBox().isEmpty()) {
+    LOG(message_group::Error, "Nothing to render: the model has no visible geometry.");
+    return nullptr;
+  }
   return glview;
 }
 
@@ -368,6 +400,11 @@ bool export_png(const std::shared_ptr<const Geometry>& root_geom, const ViewOpti
   return false;
 }
 std::unique_ptr<OffscreenView> prepare_preview(Tree& tree, const ViewOptions& options, Camera& camera)
+{
+  return nullptr;
+}
+std::unique_ptr<OffscreenView> render_standard_view(Tree& tree, const ViewOptions& options,
+                                                    Camera camera)
 {
   return nullptr;
 }

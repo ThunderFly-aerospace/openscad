@@ -1396,6 +1396,11 @@ add_test(NAME multiple-outputs_stdin_run CONFIGURATIONS Default COMMAND ${CMAKE_
 add_test(NAME multiple-outputs_stdin_check CONFIGURATIONS Default COMMAND ${CMAKE_COMMAND} -E cat multiple-outputs-stdin.off)
 set_tests_properties(multiple-outputs_stdin_check PROPERTIES DEPENDS multiple-outputs_stdin_run)
 
+#####################################
+# --export-cameras --standard-views #
+#####################################
+add_test(NAME standard-views CONFIGURATIONS Default COMMAND ${CMAKE_COMMAND} -DOPENSCAD=${OPENSCAD_BINPATH} -DSCAD_DIR=${TEST_SCAD_DIR} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/output/standard-views -P ${CMAKE_CURRENT_SOURCE_DIR}/standard_views.cmake)
+
 ############################
 # Relative filenames tests #
 ############################
